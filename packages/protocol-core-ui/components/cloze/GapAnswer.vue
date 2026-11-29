@@ -70,8 +70,10 @@ function startOwn(): void {
   void nextTick(() => ownInput.value?.focus({ preventScroll: true }))
 }
 
-// Freitext-Lücke: der Standardwert steht zum Überschreiben im Feld.
-const text = computed(() => (fill.value.state === 'custom' ? fill.value.value : fill.value.state === 'confirmed' ? def.value : ''))
+// Freitext-Lücke: der Standardwert steht zum Überschreiben im Feld. Mit customStartEmpty bleibt das Feld leer und
+// der Standard steht als gewählter Eintrag darunter.
+const startEmpty = computed(() => !isSelect.value && props.node.customStartEmpty === true && def.value !== '')
+const text = computed(() => (fill.value.state === 'custom' ? fill.value.value : fill.value.state === 'confirmed' && !startEmpty.value ? def.value : ''))
 function write(value: string): void {
   caseValues.setCustom(id.value, value)
 }
@@ -128,7 +130,7 @@ const ROW = 'btn h-auto min-h-11 w-full justify-start gap-3 whitespace-normal py
     <template v-else>
       <LongTextField v-if="node.multiline" :model-value="text" :title="label" :required="node.required" @update:model-value="write" />
       <input v-else ref="textInput" type="text" class="input w-full text-base" :value="text" :aria-label="label" :aria-required="node.required || undefined" :placeholder="excluded ? 'nicht erhoben – tippen zum Schreiben' : 'Tippen oder diktieren …'" enterkeyhint="next" data-gap-input @input="write(($event.target as HTMLInputElement).value)" @keydown.enter.prevent="emit('advance')" />
-      <button v-if="def !== '' && fill.state !== 'confirmed'" type="button" :class="ROW" data-gap-default @click="useDefault">
+      <button v-if="def !== '' && (fill.state !== 'confirmed' || startEmpty)" type="button" :class="[ROW, startEmpty && fill.state === 'confirmed' ? 'btn-neutral' : '']" :aria-pressed="startEmpty ? fill.state === 'confirmed' : undefined" data-gap-default @click="useDefault">
         <span class="min-w-0 flex-1">{{ def }}</span>
         <span class="shrink-0 text-sm">Standard</span>
       </button>

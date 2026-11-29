@@ -15,7 +15,7 @@ import { nodeLabel } from '@resqdocs/protocol-core-ui/nodeLabel'
 import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import type { Field } from '@resqdocs/protocol-core/model'
 import { isRequiredOpen } from '@resqdocs/protocol-core/required'
-import { multiSelected, toggleMultiOption, multiFill, joinFieldValues, multiSeparatorOf, individuellPrefill } from '@resqdocs/protocol-core/fill'
+import { multiSelected, toggleMultiOption, multiFill, joinFieldValues, multiSeparatorOf, individuellPrefill, ownTextPrefill } from '@resqdocs/protocol-core/fill'
 import { useCaseValues } from '@resqdocs/protocol-core-ui/useCaseValues'
 import TriStateToggle from '@/components/TriStateToggle.vue'
 import RequiredMark from '@resqdocs/protocol-core-ui/components/RequiredMark.vue'
@@ -63,8 +63,9 @@ const preservedText = computed(() => {
   if (isSelect.value) return props.node.allowCustom && !options.value.includes(prev) ? prev : ''
   return prev
 })
-// Vorbelegung beim (Zurueck-)Wechsel auf ✎: laufender custom-Wert, sonst der gemerkte Text, sonst Default.
-const restoreValue = computed(() => (fill.value.state === 'custom' ? fill.value.value : preservedText.value || def.value))
+// Vorbelegung beim (Zurueck-)Wechsel auf ✎: laufender custom-Wert, sonst der gemerkte Text, sonst Default
+// (mit customStartEmpty leer, siehe ownTextPrefill).
+const restoreValue = computed(() => (fill.value.state === 'custom' ? fill.value.value : ownTextPrefill(props.node, preservedText.value)))
 // Mehrzeilig darstellen/editieren, wenn das Feld als multiline definiert IST oder der aktuelle Wert
 // Zeilenumbrueche enthaelt (z. B. ein via Snippet gesetzter mehrzeiliger custom-Wert). Sonst verschluckt ein
 // einzeiliges <input> die \n und der erste Edit verwirft sie still (Verify).

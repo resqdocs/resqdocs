@@ -219,11 +219,40 @@ test('„ohne Vorauswahl“ an und wieder aus: der gesetzte Standard bleibt', ()
   assert.equal(effectiveDefaultKey(d), 'k1')
 })
 
-test('Leerraum unveränderter Optionen bleibt exakt, nur geänderte werden geglättet', () => {
+test('Leerzeichen gestalten das Protokoll: geänderte Optionen behalten sie, wie getippt', () => {
   const f: Field = { type: 'field', id: 'ekg', options: ['a  b', 'c'] }
   const root = tree(f)
-  const d = setRowText(draftFromField(f, keys()), 'k1', ' c  c ')
+  const d = setRowText(draftFromField(f, keys()), 'k1', '     (Differenz größer 50 mmHg)  ')
   const plan = planOptionEdit(root, 'ekg', d)
-  assert.deepEqual([...plan.renamed], [['c', 'c c']])
-  assert.deepEqual(fieldOf(applyOptionEdit(root, 'ekg', plan), 'ekg').options, ['a  b', 'c c'])
+  assert.deepEqual([...plan.renamed], [['c', '     (Differenz größer 50 mmHg)  ']])
+  assert.deepEqual(fieldOf(applyOptionEdit(root, 'ekg', plan), 'ekg').options, ['a  b', '     (Differenz größer 50 mmHg)  '])
+})
+
+test('Leerzeichen: nur aus Leerzeichen gilt als leer, „A“ und „  A“ als doppelt', () => {
+  const f: Field = { type: 'field', id: 'ekg', options: ['A'] }
+  let d = addEmptyRow(draftFromField(f, keys()), 'leer')
+  d = setRowText(d, 'leer', '   ')
+  d = addEmptyRow(d, 'x')
+  d = setRowText(d, 'x', '  A')
+  const p = draftProblems(d)
+  assert.equal(p.empty, 1)
+  assert.deepEqual(p.duplicateKeys, ['k0', 'x'])
+})
+
+test('Liste einfügen: Einrückung bleibt, Tabulator wird ein Leerzeichen', () => {
+  const d = draftFromField({ type: 'field', id: 'ekg', options: ['A'] }, keys())
+  let n = 0
+  const r = addLines(d, '   eingerückt\n\tmit Tab\n  A  ', () => `neu${n++}`)
+  assert.deepEqual(r.draft.rows.map((x) => x.text), ['A', '   eingerückt', ' mit Tab'])
+  assert.equal(r.duplicates, 1)
+})
+
+test('„Eigener Wert startet leer“: Freitext-Feld wird Auswahl ohne „individuell“ -> Einstellung fällt weg', () => {
+  const f: Field = { type: 'field', id: 'ekg', default: 'Sinus', customStartEmpty: true }
+  let n = 0
+  const d = addLines(draftFromField(f, keys()), 'Sinus\nVHF', () => `neu${n++}`).draft
+  const patch = planOptionEdit(tree(f), 'ekg', d).fieldPatch
+  assert.ok('customStartEmpty' in patch && patch.customStartEmpty === undefined)
+  const mitIndividuell = planOptionEdit(tree({ ...f, allowCustom: true }), 'ekg', d).fieldPatch
+  assert.equal('customStartEmpty' in mitIndividuell, false)
 })
