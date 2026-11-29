@@ -130,3 +130,9 @@ test('Aufbau: Menü „Hinzufügen“ bleibt waagerecht im Bild, Lückentext-Zei
   assert.match(node, /node\.cloze \? '¶'/)
   assert.doesNotMatch(node, /rounded bg-base-200 px-1 text-xs">Lückentext</)
 })
+
+test('Freitext-Lücke mit „Eigener Wert startet leer“: Feld leer, Standard als gewählter Eintrag darunter', () => {
+  assert.match(answer, /customStartEmpty === true/)
+  assert.match(template(answer), /fill\.state !== 'confirmed' \|\| startEmpty/)
+  assert.match(template(answer), /startEmpty && fill\.state === 'confirmed' \? 'btn-neutral'/)
+})

@@ -82,6 +82,6 @@ test('Altlasten: eine echte Änderung an einer Zeile lässt die übrigen Zeilen 
   let k = 0
   const d = setRowText(draftFromField(f, () => `k${k++}`), 'k0', 'a  b neu')
   const after = findNode(applyOptionEdit(root, f.id, planOptionEdit(root, f.id, d)), f.id) as Field
-  assert.deepEqual(after.options, ['a b neu', ' c '])
+  assert.deepEqual(after.options, ['a  b neu', ' c '])
   assert.equal(after.default, ' c ', 'Standard bleibt am unveränderten Text')
 })

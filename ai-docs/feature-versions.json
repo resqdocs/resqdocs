@@ -120,6 +120,15 @@
       "minVersion": "1.10.0"
     },
     {
+      "prop": "customStartEmpty",
+      "on": "field",
+      "de": "Eigene Eingabe startet leer",
+      "en": "Own input starts empty",
+      "note_de": "Bei einer Auswahlliste mit allowCustom startet „individuell“ leer statt mit der aktuellen Auswahl als Text, bei einem Freitext-Feld mit Standardwert startet ✎ (eigener Wert) leer statt mit dem Standardwert. Ältere App-Versionen belegen wie bisher vor; die Ausgabe ist dieselbe.",
+      "note_en": "On a select with allowCustom, \"custom\" starts empty instead of with the current selection as text; on a free-text field with a default, ✎ (own value) starts empty instead of with the default. Older app versions prefill as before; the output is the same.",
+      "minVersion": "2.4.0"
+    },
+    {
       "prop": "dependsOn",
       "on": "field, container, function",
       "de": "Abhängigkeit",

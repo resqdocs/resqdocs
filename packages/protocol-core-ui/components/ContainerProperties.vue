@@ -87,6 +87,10 @@ function setSeparator(raw: string): void {
 function set(patch: Record<string, unknown>): void {
   if (node.value) tree.update(node.value.id, patch)
 }
+/** Standardwert eines Freitext-Felds: ohne Standardwert gibt es auch kein „Eigener Wert startet leer“ (Schalter weg). */
+function setDefaultText(value: string): void {
+  set(value === '' && node.value?.type === 'field' && node.value.customStartEmpty ? { default: value, customStartEmpty: undefined } : { default: value })
+}
 
 // --- Abhaengigkeit. Zwei Regelarten, beide ueber Bedingungen „im Auswahlfeld X ist eine dieser Optionen gewaehlt":
 //  - Erscheinen (dependsOn): das Element erscheint im Einsatz nur, wenn die Bedingungen zutreffen. Setzt
@@ -371,8 +375,14 @@ async function saveAsBaustein(): Promise<void> {
       <fieldset v-if="node.type === 'field' && !(node.options && node.options.length)" class="fieldset">
         <legend class="fieldset-legend">Standardwert <InfoTip :info="INFO.defaultValue" /></legend>
         <!-- mehrzeilig -> Textarea (sonst wuerde ein importierter \n-Default beim Editieren abgeschnitten) -->
-        <textarea v-if="node.multiline" class="textarea w-full" rows="3" :value="node.default ?? ''" placeholder="z. B. unauffällig" @input="set({ default: ($event.target as HTMLTextAreaElement).value })" />
-        <input v-else class="input w-full" :value="node.default ?? ''" placeholder="z. B. unauffällig" @input="set({ default: ($event.target as HTMLInputElement).value })" />
+        <textarea v-if="node.multiline" class="textarea w-full" rows="3" :value="node.default ?? ''" placeholder="z. B. unauffällig" @input="setDefaultText(($event.target as HTMLTextAreaElement).value)" />
+        <input v-else class="input w-full" :value="node.default ?? ''" placeholder="z. B. unauffällig" @input="setDefaultText(($event.target as HTMLInputElement).value)" />
+        <!-- Nur mit Standardwert: ✎ „eigener Wert“ startet leer statt mit dem Standardwert. -->
+        <label v-if="node.default" class="mt-1 flex w-full cursor-pointer items-center gap-2 py-0">
+          <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="node.customStartEmpty === true" data-own-start-empty @change="set({ customStartEmpty: ($event.target as HTMLInputElement).checked ? true : undefined })" />
+          <span class="text-sm">Eigener Wert startet leer</span>
+          <InfoTip :info="INFO.ownStartEmpty" class="ml-auto" />
+        </label>
       </fieldset>
 
       <!-- FUNKTION (alle Arten): Standardtext-Fallback in der Ausgabe (node.default), wenn die Funktion nichts
@@ -586,7 +596,7 @@ async function saveAsBaustein(): Promise<void> {
           <button type="button" class="btn btn-outline btn-sm min-h-11 w-full" data-options-edit @click="optionsOpen = true">{{ filledOptions.length ? 'Optionen bearbeiten' : 'Auswahlliste anlegen' }}</button>
         </div>
         <label v-if="node.options && node.options.length" class="flex w-full cursor-pointer items-center gap-2 py-0">
-          <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="node.allowCustom === true" @change="set(($event.target as HTMLInputElement).checked ? { allowCustom: true } : { allowCustom: false, customMultiline: undefined })" />
+          <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="node.allowCustom === true" @change="set(($event.target as HTMLInputElement).checked ? { allowCustom: true } : { allowCustom: false, customMultiline: undefined, customStartEmpty: undefined })" />
           <span class="text-sm">„individuell" erlauben (Freitext als letzte Option)</span>
           <InfoTip :info="INFO.allowCustom" class="ml-auto" />
         </label>
@@ -595,6 +605,12 @@ async function saveAsBaustein(): Promise<void> {
           <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="node.customMultiline === true" @change="set({ customMultiline: ($event.target as HTMLInputElement).checked ? true : undefined })" />
           <span class="text-sm">Großes Textfeld bei „individuell" <span class="text-base-content/75">(für längere Texte)</span></span>
           <InfoTip :info="INFO.customMultiline" class="ml-auto" />
+        </label>
+        <!-- Nur bei „individuell": leer starten statt mit der Auswahl als Text. -->
+        <label v-if="node.options && node.options.length && node.allowCustom" class="flex w-full cursor-pointer items-center gap-2 py-0">
+          <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="node.customStartEmpty === true" data-custom-start-empty @change="set({ customStartEmpty: ($event.target as HTMLInputElement).checked ? true : undefined })" />
+          <span class="text-sm">„individuell“ startet leer</span>
+          <InfoTip :info="INFO.customStartEmpty" class="ml-auto" />
         </label>
         <label v-if="node.options && node.options.length" class="flex w-full cursor-pointer items-center gap-2 py-0">
           <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="node.multiple === true" @change="set(($event.target as HTMLInputElement).checked ? { multiple: true } : { multiple: undefined, exclusiveOptions: undefined, defaultEmpty: undefined, multiSeparator: undefined })" />

@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
+## [2.4.0] - 2026-11-29
+
+### Added
+
+- Select field with "custom": a new option lets the custom input start with an empty field instead of the current selection as text
+- Text field with a default value: a new option lets the own value start with an empty field instead of the default value; in a cloze text the default is shown as the selected entry below the empty field
+- In both cases, text the user has already written is kept
+
+### Fixed
+
+- Editing options: spaces at the start, at the end and several in a row are kept when applying, so spaces can be used to lay out the protocol text; a tab in pasted text becomes a space
+
 ## [2.3.1] - 2026-11-25
 
 ### Fixed

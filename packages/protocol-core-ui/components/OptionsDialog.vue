@@ -24,6 +24,8 @@ import {
   draftProblems,
   effectiveDefaultKey,
   moveRow,
+  optionCompareKey,
+  optionTextFromPaste,
   planOptionEdit,
   removeRows,
   setDefaultEmpty,
@@ -66,7 +68,7 @@ const error = ref('')
 const affected = ref<AffectedRef[]>([])
 const lastRemoved = ref<{ draft: OptionDraft; text: string } | null>(null)
 
-const clean = (t: string): string => t.replace(/\s+/g, ' ').trim()
+const clean = optionCompareKey
 const panel = ref<HTMLElement | null>(null)
 function focusSoon(selector: string, caretEnd = true): void {
   void nextTick(() => {
@@ -149,7 +151,7 @@ function onCellPaste(e: ClipboardEvent, row: OptionRow): void {
     const el = e.target as HTMLTextAreaElement
     const start = el.selectionStart ?? row.text.length
     const end = el.selectionEnd ?? row.text.length
-    const piece = text.replace(/\s+/g, ' ').trim()
+    const piece = optionTextFromPaste(text)
     update(setRowText(draft.value, row.key, row.text.slice(0, start) + piece + row.text.slice(end)))
     void nextTick(() => {
       const cell = panel.value?.querySelector<HTMLTextAreaElement>(`[data-option-input="${row.key}"]`)
@@ -164,8 +166,8 @@ function onCellPaste(e: ClipboardEvent, row: OptionRow): void {
     // leere Zeile: die erste eingefügte Zeile kommt hinein, die übrigen dahinter
     const lines = text.split(/\r?\n/)
     const first = lines.findIndex((l) => l.trim())
-    const line = first >= 0 ? clean(lines[first]) : ''
-    if (line && !d.rows.some((r) => r.key !== row.key && clean(r.text) === line)) {
+    const line = first >= 0 ? optionTextFromPaste(lines[first]) : ''
+    if (clean(line) && !d.rows.some((r) => r.key !== row.key && clean(r.text) === clean(line))) {
       d = setRowText(d, row.key, line)
       rest = lines.slice(first + 1).join('\n')
       filled = 1
@@ -299,13 +301,13 @@ function backToList(): void {
   view.value = 'list'
 }
 function saveEntry(again = false): void {
-  const text = entry.value.text.replace(/\s+/g, ' ').trim()
-  if (!text) {
+  const text = optionTextFromPaste(entry.value.text)
+  if (!clean(text)) {
     entryError.value = 'Bitte einen Text für die Option eingeben.'
     return
   }
-  if (draft.value.rows.some((r) => r.key !== entry.value.key && r.text.trim() === text)) {
-    entryError.value = `„${text}“ gibt es schon.`
+  if (draft.value.rows.some((r) => r.key !== entry.value.key && clean(r.text) === clean(text))) {
+    entryError.value = `„${clean(text)}“ gibt es schon.`
     return
   }
   let d = draft.value
@@ -314,9 +316,9 @@ function saveEntry(again = false): void {
     key = nextKey()
     d = addEmptyRow(d, key)
   }
-  // Text nur schreiben, wenn er sich geändert hat: eine alte Option („a  b“) bliebe sonst nicht exakt erhalten.
+  // Text genau so schreiben, wie er getippt wurde: Leerzeichen gestalten das Protokoll.
   const row = d.rows.find((r) => r.key === key)
-  if (!row || clean(row.text) !== text) d = setRowText(d, key, text)
+  if (!row || row.text !== text) d = setRowText(d, key, text)
   if (entry.value.isDefault && showDefault.value) d = setDefaultRow(d, key) // „Standard weicht“ wandert dabei mit
   // „allein“ nur schreiben, wenn es im Eintrag umgeschaltet wurde - sonst nähme es die mitgewanderte Einstellung weg.
   if (multiple.value && entry.value.exclusive !== entry.value.exclusiveBefore) d = setExclusive(d, key, entry.value.exclusive)
