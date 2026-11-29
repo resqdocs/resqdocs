@@ -151,7 +151,7 @@ test('orderByOptions/multiFill: doppelte Options-Strings verdoppeln die Ausgabe 
 })
 
 // --- ✎ „individuell" startet mit der aktuellen Auswahl -------------------------------------------
-import { individuellPrefill } from './fill.ts'
+import { individuellPrefill, ownTextPrefill } from './fill.ts'
 
 const abdomen: Field = { type: 'field', id: 'abd', multiple: true, allowCustom: true, options: ['unauffällig', 'Abwehrspannung', 'Druckschmerz'] }
 const lage: Field = { type: 'field', id: 'lage', allowCustom: true, options: ['sitzend', 'liegend'], default: 'liegend' }
@@ -182,4 +182,22 @@ test('individuellPrefill: eigener und gemerkter Text gehen vor, getippter Text g
 test('individuellPrefill: ohne Auswahl bleibt der ✎-Text leer', () => {
   assert.equal(individuellPrefill(abdomen, { state: 'excluded' }), '')
   assert.equal(individuellPrefill({ ...abdomen, defaultEmpty: true }, undefined), '')
+})
+
+test('individuellPrefill mit customStartEmpty: leer statt Auswahl, eigener Text bleibt', () => {
+  const leer: Field = { ...lage, customStartEmpty: true }
+  const leerMulti: Field = { ...abdomen, customStartEmpty: true }
+  assert.equal(individuellPrefill(leer, undefined), '')
+  assert.equal(individuellPrefill(leer, { state: 'custom', value: 'sitzend' }), '')
+  assert.equal(individuellPrefill(leerMulti, multiFill(leerMulti, ['Druckschmerz', 'Abwehrspannung'])), '')
+  assert.equal(individuellPrefill(leer, { state: 'custom', value: 'halb sitzend' }), 'halb sitzend', 'eigener Text')
+  assert.equal(individuellPrefill(leer, { state: 'confirmed' }, 'vorher getippt'), 'vorher getippt', 'gemerkter Text')
+})
+
+test('ownTextPrefill: Standardwert zum Weiterschreiben, mit customStartEmpty leer, gemerkter Text geht vor', () => {
+  const ereignis: Field = { type: 'field', id: 'e', default: 'Sturz' }
+  assert.equal(ownTextPrefill(ereignis), 'Sturz')
+  assert.equal(ownTextPrefill({ ...ereignis, customStartEmpty: true }), '')
+  assert.equal(ownTextPrefill({ ...ereignis, customStartEmpty: true }, 'Synkope'), 'Synkope')
+  assert.equal(ownTextPrefill({ type: 'field', id: 'x' }), '')
 })

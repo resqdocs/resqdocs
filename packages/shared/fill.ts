@@ -164,11 +164,20 @@ export function multiFill(field: Field, selection: readonly string[]): FieldFill
  *  prevValue) > der Text, den das Feld gerade ausgibt (gewaehlte Option bzw. verkettete Mehrfachauswahl,
  *  bei confirmed der Standardwert). So aendert der Wechsel auf ✎ die Ausgabe nicht - man schreibt an der
  *  Auswahl weiter, statt bei einem leeren Feld neu anzufangen. '' nur, wenn nichts gewaehlt ist. */
+/** Vorbelegung, wenn ein Freitext-Feld (ohne Optionen) auf ✎ „eigener Wert“ wechselt: gemerkter Text, sonst der
+ *  Standardwert zum Weiterschreiben, mit customStartEmpty leer. */
+export function ownTextPrefill(field: Field, preserved = ''): string {
+  if (preserved !== '') return preserved
+  return field.customStartEmpty === true ? '' : (field.default ?? '')
+}
+
 export function individuellPrefill(field: Field, fill: FieldFill | undefined, preserved = ''): string {
   const f = fill ?? defaultFill(field)
   const isOwnText = f.state === 'custom' && !(f.values && f.values.length) && !(field.options ?? []).includes(f.value)
   if (isOwnText) return f.value
   if (preserved !== '') return preserved
+  // Vorlage will einen ganz eigenen Text: leer starten statt mit der Auswahl.
+  if (field.customStartEmpty === true) return ''
   return fillValue(field, f) ?? ''
 }
 

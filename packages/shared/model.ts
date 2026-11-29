@@ -128,6 +128,11 @@ export interface Field {
    *  laengere Texte. Nur mit options + allowCustom wirksam. ADDITIV: aeltere App-Versionen ignorieren
    *  die Eigenschaft und zeigen das einzeilige Feld; der Wert bleibt ein String, Ausgabe unveraendert. */
   customMultiline?: boolean
+  /** Eigene Eingabe startet leer: bei einer Auswahl mit allowCustom statt mit der aktuellen Auswahl als Text, bei
+   *  einem Freitext-Feld mit Standardwert statt mit dem Standardwert (✎ „eigener Wert“). Schon selbst getippter Text
+   *  bleibt. ADDITIV: aeltere App-Versionen ignorieren die Eigenschaft und belegen wie bisher vor; Ausgabe und
+   *  gespeicherte Werte unveraendert. */
+  customStartEmpty?: boolean
   /** Mehrfachauswahl: mehrere Optionen gleichzeitig waehlbar (Checkboxen bei ≤6, Multi-Dropdown bei >6).
    *  Nur mit options wirksam. Fehlt/false -> Einfachauswahl wie bisher. ADDITIV + rueckwaerts/vorwaerts-
    *  kompatibel: alte App-Versionen ignorieren das Feld und rendern normales Single-Select (kein Bump von

@@ -156,7 +156,7 @@ export function mergeNeeds(all: readonly (Needs | null | undefined)[]): Needs | 
  */
 export const KNOWN_PROPS: Record<NodeType, readonly string[]> = {
   container: ['blankLineBefore', 'children', 'cloze', 'collapsible', 'defaultExcluded', 'dependsOn', 'emptyText', 'excludable', 'heading', 'id', 'inline', 'noSeparatorBefore', 'separator', 'showTitle', 'title', 'titleInline', 'type'],
-  field: ['allowCustom', 'blankLineBefore', 'customMultiline', 'default', 'defaultEmpty', 'defaultExcluded', 'defaultWhen', 'dependsOn', 'exclusiveOptions', 'heading', 'id', 'inline', 'multiSeparator', 'multiline', 'multiple', 'noSeparatorBefore', 'options', 'required', 'showTitle', 'title', 'titleInline', 'type'],
+  field: ['allowCustom', 'blankLineBefore', 'customMultiline', 'customStartEmpty', 'default', 'defaultEmpty', 'defaultExcluded', 'defaultWhen', 'dependsOn', 'exclusiveOptions', 'heading', 'id', 'inline', 'multiSeparator', 'multiline', 'multiple', 'noSeparatorBefore', 'options', 'required', 'showTitle', 'title', 'titleInline', 'type'],
   function: ['blankLineBefore', 'config', 'default', 'defaultExcluded', 'dependsOn', 'functionKind', 'heading', 'id', 'inline', 'noSeparatorBefore', 'required', 'showTitle', 'title', 'titleInline', 'type'],
 }
 

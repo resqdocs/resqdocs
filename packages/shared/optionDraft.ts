@@ -38,15 +38,22 @@ export interface OptionDraft {
   ignored: number
 }
 
+/** Vergleichsform einer Option: Leerraum zu einem Leerzeichen, ohne Rand. Nur für Prüfungen (leer, doppelt);
+ *  gespeichert wird der Text, wie er getippt wurde, denn Leerzeichen sind im getippten Protokoll das einzige
+ *  Gestaltungsmittel (Einrückung, Abstand). */
 const clean = (s: string): string => s.replace(/\s+/g, ' ').trim()
+export const optionCompareKey = clean
+/** Eingefügter Text als eine Option: ohne Zeilenumbrüche, Tabulator als Leerzeichen (die Bridge tippte ihn als
+ *  Tab-Taste und spränge damit aus dem Feld). Leerzeichen bleiben, wie sie sind. */
+export const optionTextFromPaste = (s: string): string => s.replace(/\r?\n|\r/g, '').replace(/\t/g, ' ')
 /** Gilt als Option: nicht leerer Text, außerdem Zahl oder Wahrheitswert (kommen in eingeführten Dateien vor und
  *  werden in der App als Text gezeigt). Alles andere war nie wählbar. */
 const isOptionValue = (o: unknown): boolean => (typeof o === 'string' && o !== '') || typeof o === 'number' || typeof o === 'boolean'
 /** Vergleichsschlüssel eines Werts (Option, Standard, Bedingung): als Text, damit 5 und "5" dasselbe meinen. */
 const keyOf = (o: unknown): string => String(o)
-/** Wert, der ins Feld geht: eine unveränderte Zeile behält ihren Wert exakt (alter Leerraum, Zahlen), nur geänderte
- *  und neue Zeilen werden als geglätteter Text geschrieben. So ändert Übernehmen nichts, was niemand angefasst hat. */
-const finalValue = (r: OptionRow): string => (r.from !== undefined && r.text === r.from ? (r.raw as string) : clean(r.text))
+/** Wert, der ins Feld geht: eine unveränderte Zeile behält ihren Wert exakt (auch Zahlen), geänderte und neue
+ *  Zeilen ihren Text mit allen Leerzeichen. So ändert Übernehmen nichts, was niemand angefasst hat. */
+const finalValue = (r: OptionRow): string => (r.from !== undefined && r.text === r.from ? (r.raw as string) : r.text)
 const listOf = (x: unknown): unknown[] => (Array.isArray(x) ? x : [])
 
 /** Arbeitsliste aus dem Feld. Leere Platzhalter-Zeilen fallen weg. `nextKey` liefert eindeutige Kennungen. */
@@ -84,20 +91,21 @@ export interface RowsAdded {
 }
 
 /** Mehrere Zeilen auf einmal anlegen (eine Option pro Zeile, wie „Liste einfügen“). Leerzeilen fallen weg,
- *  Leerraum wird zu einem Leerzeichen, schon Vorhandenes wird nicht doppelt angelegt. Neue Zeilen kommen hinter
+ *  Leerzeichen bleiben (Tabulator wird ein Leerzeichen), schon Vorhandenes wird nicht doppelt angelegt. Neue Zeilen kommen hinter
  *  `afterKey`, sonst ans Ende. */
 export function addLines(d: OptionDraft, text: string, nextKey: () => string, afterKey?: string): RowsAdded {
   const seen = new Set(d.rows.map((r) => clean(r.text)).filter(Boolean))
   const fresh: OptionRow[] = []
   let duplicates = 0
   for (const raw of text.split(/\r?\n/)) {
-    const line = clean(raw)
-    if (!line) continue
-    if (seen.has(line)) {
+    const line = optionTextFromPaste(raw)
+    const key = clean(line)
+    if (!key) continue
+    if (seen.has(key)) {
       duplicates++
       continue
     }
-    seen.add(line)
+    seen.add(key)
     fresh.push({ key: nextKey(), text: line })
   }
   if (!fresh.length) return { draft: d, added: [], duplicates }
@@ -230,6 +238,7 @@ function planFieldPatch(field: Field, d: OptionDraft): Record<string, unknown> {
     patch.options = undefined
     patch.allowCustom = undefined
     patch.customMultiline = undefined
+    patch.customStartEmpty = undefined
     patch.multiple = undefined
     patch.exclusiveOptions = undefined
     patch.multiSeparator = undefined
@@ -239,6 +248,8 @@ function planFieldPatch(field: Field, d: OptionDraft): Record<string, unknown> {
     return patch
   }
   patch.options = rows.map((r) => r.value)
+  // Aus dem Freitext-Feld wird eine Auswahl ohne „individuell“: „Eigener Wert startet leer“ hätte keinen Schalter mehr.
+  if (field.customStartEmpty !== undefined && field.allowCustom !== true) patch.customStartEmpty = undefined
   const empty = field.multiple === true && d.defaultEmpty
   // Ausdrücklich gesetzter Standard bleibt ausdrücklich; war keiner gesetzt (es gilt die oberste Option), bleibt
   // das Feld ohne `default`. So ändert ein bloßes Öffnen und Übernehmen nichts.

@@ -89,6 +89,14 @@ export const INFO = {
     title: 'Großes Textfeld bei „individuell“',
     text: 'Wählst du im {einsatz} „individuell“, schreibst du in einem großen Textfeld statt in einer Zeile. Sinnvoll für längere Texte. Im Protokolltext steht in beiden Fällen dasselbe.',
   },
+  customStartEmpty: {
+    title: '„individuell“ startet leer',
+    text: 'Wählst du im {einsatz} „individuell“, ist das Feld leer und du schreibst einen ganz eigenen Text. Ohne den Schalter steht dort zuerst die aktuelle Auswahl, an der du weiterschreiben kannst. Was du selbst schon geschrieben hast, bleibt in beiden Fällen stehen.',
+  },
+  ownStartEmpty: {
+    title: 'Eigener Wert startet leer',
+    text: 'Tippst du im {einsatz} auf ✎ (eigener Wert), ist das Feld leer und du schreibst einen ganz eigenen Text. Ohne den Schalter steht dort zuerst der Standardwert, an dem du weiterschreiben kannst. Was du selbst schon geschrieben hast, bleibt in beiden Fällen stehen.',
+  },
   multiple: {
     title: 'Mehrfachauswahl',
     text: 'Im {einsatz} lassen sich mehrere Optionen ankreuzen. Mit „allein“ markierst du Optionen wie „keine“, die nie zusammen mit anderen stehen.',

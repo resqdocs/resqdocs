@@ -51,6 +51,7 @@ Additionally, individual **properties** are only available from a minimum versio
 | Starts as "not assessed" | `defaultExcluded` | functions (The function starts as "not assessed" and only appears in the output once the user switches it on or enters data. Mutually exclusive with required.) | 1.9.0 |
 | Starts without selection | `defaultEmpty` | field (with multi-select: no option is preselected (e.g. dispatch codes). Without it the default option (or the first one) applies. An empty selection outputs nothing; a required field stays open until something is chosen.) | 1.6.0 |
 | "Custom" as a large text field | `customMultiline` | field (On a select with allowCustom: the custom input is a large text field instead of a single line, for longer texts. Older app versions show the single-line input; the output is the same.) | 1.10.0 |
+| Own input starts empty | `customStartEmpty` | field (On a select with allowCustom, "custom" starts empty instead of with the current selection as text; on a free-text field with a default, ✎ (own value) starts empty instead of with the default. Older app versions prefill as before; the output is the same.) | 2.4.0 |
 | Dependency | `dependsOn` | field, container, function (The element only appears during a case once the conditions are met; until then it is hidden and not in the output. Shape: { "conditions": [ { "fieldId": "<id of a field with options>", "options": ["<exact option text>"] } ] }. A condition is met when one of the options is chosen in that field. Several conditions (at most three) must all be met; with "match": "any" one is enough. Always set together with defaultExcluded: true (on a container also excludable: true), not together with required. Older app versions ignore it: there the element starts as "not assessed" and is switched on by hand.) | 1.11.0 |
 | Conditional default | `defaultWhen` | field (While a condition is met, a different default applies instead of default. Shape: [ { "fieldId": "<id of a field with options>", "options": ["<exact option text>"], "value": "<default in this case>" } ]. The first matching rule applies (at most five). If the field itself has options, value must be one of them. The user's own input takes precedence. Older app versions ignore it and use default.) | 1.11.0 |
 | Line end | `config.lineEnd` | functions (character at the end of the result line of single-line functions (function configuration); empty = nothing. Older apps use their fixed default) | 1.12.0 |
@@ -157,6 +158,7 @@ Three node types: **Container** (section with children), **Field** (input field)
 - `options` (list of string)
 - `allowCustom` (boolean)
 - `customMultiline` (boolean)
+- `customStartEmpty` (boolean)
 - `multiple` (boolean)
 - `exclusiveOptions` (list of string)
 - `multiSeparator` (string)
@@ -492,6 +494,10 @@ Three node types: **Container** (section with children), **Field** (input field)
           "type": "boolean",
           "description": "Bei allowCustom: die „individuell\"-Eingabe ist ein grosses Textfeld statt einer Zeile - fuer laengere Texte. Nur mit options + allowCustom wirksam. ADDITIV: aeltere App-Versionen ignorieren die Eigenschaft und zeigen das einzeilige Feld; der Wert bleibt ein String, Ausgabe unveraendert."
         },
+        "customStartEmpty": {
+          "type": "boolean",
+          "description": "Eigene Eingabe startet leer: bei einer Auswahl mit allowCustom statt mit der aktuellen Auswahl als Text, bei einem Freitext-Feld mit Standardwert statt mit dem Standardwert (✎ „eigener Wert“). Schon selbst getippter Text bleibt. ADDITIV: aeltere App-Versionen ignorieren die Eigenschaft und belegen wie bisher vor; Ausgabe und gespeicherte Werte unveraendert."
+        },
         "multiple": {
           "type": "boolean",
           "description": "Mehrfachauswahl: mehrere Optionen gleichzeitig waehlbar (Checkboxen bei ≤6, Multi-Dropdown bei >6). Nur mit options wirksam. Fehlt/false -> Einfachauswahl wie bisher. ADDITIV + rueckwaerts/vorwaerts- kompatibel: alte App-Versionen ignorieren das Feld und rendern normales Single-Select (kein Bump von BLOCK_VERSION/PROTOCOL_VERSION -> geteilte „Multi\"-Bloecke werden von aelteren Apps akzeptiert)."
@@ -708,8 +714,9 @@ Three node types: **Container** (section with children), **Field** (input field)
 ### Fields only
 - **Prefill with a default?** (`default`) — Stays in the field until the user changes it. *Example: "Consciousness" starts as "alert, oriented".*
 - **Select list instead of free text?** (`options`) — The user picks from fixed values (list of strings). *Example: "Handover to" with "ED/physician/nursing staff".*
-- **Additionally allow custom input?** (`allowCustom`) — Select plus the option to type something else. *Example: "Breathing" with fixed grades but also free text.* With `customMultiline: true` (from app 1.10.0) the custom input is a large text field instead of a single line, for longer texts.
+- **Additionally allow custom input?** (`allowCustom`) — Select plus the option to type something else. *Example: "Breathing" with fixed grades but also free text.* With `customMultiline: true` (from app 1.10.0) the custom input is a large text field instead of a single line, for longer texts. With `customStartEmpty: true` (from app 2.4.0) "custom" starts with an empty field instead of the current selection as text, for a completely own text; older apps prefill as before.
 - **Allow multiple selections?** (`multiple`, from app 1.4.0) — Several options selectable at once (checkboxes for ≤6, multi-select dropdown for >6). *Example: "Auscultation" — ventilated bilaterally AND wheezing at the same time.* Only with `options`. The output joins the chosen values as an enumeration ("a, b and c"); with `multiSeparator` (from app 2.1.0) a custom separator is used instead, e.g. `"; "` → "a; b; c" (spaces count, useful for finding lists). Optional `exclusiveOptions` (subset of `options`): a "none/normal" option that excludes all others (and vice versa) — *example: "No cyanosis" excludes "central/peripheral cyanosis".*
+- **Own value starts empty?** (`customStartEmpty`, from app 2.4.0) — On a free-text field with `default`: when the user switches to ✎ (own value), the field is empty instead of prefilled with the default. *Example: "Course" with default "unchanged", deviations are usually written from scratch.* Older apps prefill as before.
 - **Large multi-line text field?** (`multiline`) — For longer texts with line breaks. *Example: "History" with several sentences.*
 - **Required field?** (`required`, from app 1.2.0) — The field cannot be set to "not collected" during a case; while empty it is marked as open. *Example: "Aktuelle Anamnese".* Not together with `defaultExcluded`. A single select without `default` uses the first option as its value, so the field is never empty.
 - **Switch on only when needed?** (`defaultExcluded`, from app 1.5.0) — The field starts as "not collected" and only enters the output when the user switches it on. *Example: a field needed only in certain situations.*
