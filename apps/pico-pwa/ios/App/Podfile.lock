@@ -27,7 +27,7 @@ PODS:
   - SQLCipher/common (4.10.0)
   - SQLCipher/standard (4.10.0):
     - SQLCipher/common
-  - ZIPFoundation (0.9.20)
+  - ZIPFoundation (0.9.21)
   - zxing-cpp (3.1.1):
     - zxing-cpp/Wrapper (= 3.1.1)
   - zxing-cpp/Core (3.1.1)
@@ -96,7 +96,7 @@ SPEC CHECKSUMS:
   CapacitorShare: 5b5e53347556bee89ae6163ed20b5b3c25fe75f1
   IONFilesystemLib: 306469e4c563f61de82d7bca2bbfed9e64d1b2d2
   SQLCipher: eb79c64049cb002b4e9fcb30edb7979bf4706dfc
-  ZIPFoundation: dfd3d681c4053ff7e2f7350bc4e53b5dba3f5351
+  ZIPFoundation: 615b6d5e72037b6d5d83eb77efcb8b55f0eca272
   zxing-cpp: 2f0de2db44d59dba9fcd170d8ba7dca920ef3f60
 
 PODFILE CHECKSUM: 93b55edf52fb6d61f19e8707706a0ac4f2df4841

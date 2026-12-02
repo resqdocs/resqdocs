@@ -49,6 +49,8 @@ function sanitize(s: Partial<AppSettings> | null | undefined): AppSettings {
     // Haptik: nur die Stufen 0 bis 3 des Reglers; fehlt der Wert (alter Speicherstand, alte Sicherung) oder ist
     // er ungültig, gilt der Standard „Normal“.
     hapticsLevel: normalizeHapticsLevel(s?.hapticsLevel),
+    // Suchfeld langer Auswahllisten: nur „oben“ ist eine bewusste Abweichung, alles andere gilt als Standard „unten“.
+    optionSearchPosition: s?.optionSearchPosition === 'top' ? 'top' : 'bottom',
   }
 }
 

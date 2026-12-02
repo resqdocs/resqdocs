@@ -94,3 +94,10 @@ test('Startbild heißt überall gleich: Info.plist = Datei = Projekt = Build-Pha
   // Die App startet weiter aus Main.storyboard (Szene und Hauptdatei).
   assert.match(plist, /<key>UIMainStoryboardFile<\/key>\s*<string>Main<\/string>/)
 })
+
+test('ProMotion: die App darf mehr als 60 Bilder pro Sekunde (sonst wirken Animationen neben dem System ruckelig)', () => {
+  // Apple: Ohne diesen Schlüssel greift Core Animation auf dem iPhone nicht auf Bildraten über 60 Hz zu
+  // (Optimizing iPhone and iPad apps to support ProMotion displays). Maintainer 2026-12-01, iPhone 17 Pro:
+  // „jede Animation wirkt wie 20fps“. Quellen: docs/sources.md („Bildrate auf iOS“).
+  assert.match(plist, /<key>CADisableMinimumFrameDurationOnPhone<\/key>\s*<true\/>/)
+})

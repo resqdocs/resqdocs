@@ -73,7 +73,7 @@ function apply(): void {
 
 <template>
   <Teleport to="body">
-    <div class="modal modal-open modal-bottom sm:modal-middle" role="dialog" aria-modal="true" aria-label="NEWS2 berechnen">
+    <div class="modal modal-open modal-bottom sm:modal-middle" role="dialog" aria-modal="true" :data-swipe-locked="unchanged() ? undefined : ''" aria-label="NEWS2 berechnen">
       <!-- space-y statt flex-col + gap: WebKit verdoppelt vertikale gap-Abstände beim ersten Layout (Wächter webkitGap.test.ts);
            auf dem iPhone stand „SpO₂-Skala 2“ dadurch weit unter „Sauerstoffgabe“. -->
       <div class="modal-box max-h-[90vh] space-y-3 overflow-y-auto pb-[calc(1rem+env(safe-area-inset-bottom))]">

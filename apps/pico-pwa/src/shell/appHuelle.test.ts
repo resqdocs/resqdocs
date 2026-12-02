@@ -122,3 +122,23 @@ test('Einstellungen: Unterseite öffnet oben, „‹ Einstellungen“ kehrt an d
   assert.match(t, /const top = p === 'overview' \? overviewTop : 0/)
   assert.match(t, /tabScroller\('einstellungen'\)/)
 })
+
+test('flüssige Animationen: nichts animiert Größe, Abstand oder Höhe (Maintainer 2026-12-01, iPhone 17 Pro)', () => {
+  // Gemessen in WebKit: Vorher starteten bei jedem Auf-/Zuklappen, Tab-Wechsel und Umschalten zur Vorschau rund 31
+  // „radio“-Animationen (Innenabstand) gleichzeitig, dazu Höhe/Mindesthöhe/Innenabstand des Abschnitts. Das ordnet
+  // die Seite je Bild neu an und ruckelt in der Web-Ansicht von iOS. Quellen: docs/sources.md („Bildrate auf iOS“).
+  const css = read('style.css')
+  const block = css.slice(css.indexOf('--- Flüssige Animationen'))
+  assert.ok(block.length > 200, 'Abschnitt „Flüssige Animationen“ fehlt in style.css')
+  assert.match(block, /\.radio:checked,\s*\.radio\[aria-checked='true'\] \{\s*animation: none;/)
+  assert.match(block, /\.collapse:not\(td, tr, colgroup\),\s*\.collapse:not\(td, tr, colgroup\):is\(details\)::details-content,\s*\.collapse-content \{\s*transition: none;/)
+  // der Ersatz bewegt nur die Deckkraft (Grafikkarte), keine Größe und keine Verschiebung
+  const frames = block.slice(block.indexOf('@keyframes rd-section-in'), block.indexOf('@media (prefers-reduced-motion'))
+  assert.match(frames, /opacity: 0;/)
+  assert.doesNotMatch(frames, /height|padding|margin|transform|translate/)
+  assert.match(block, /@media \(prefers-reduced-motion: no-preference\) \{\s*details\.collapse\[open\] > \.collapse-content \{\s*animation: rd-section-in 160ms ease-out;/)
+  // Tab-Leiste: keine animierte Breite
+  const dock = block.slice(block.indexOf('.dock >'))
+  assert.match(dock, /transition: background-color 0\.1s ease-out;/)
+  assert.doesNotMatch(dock.slice(0, dock.indexOf('}')), /width/)
+})

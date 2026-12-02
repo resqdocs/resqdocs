@@ -105,8 +105,8 @@ test('Migration: entfernter Wert scannerMode "auto" wird auf den Default webview
 test('Settings speichern und laden (Round-Trip)', async () => {
   const adapter = createFakeKeyValueAdapter()
   const repo = createSettingsRepository(adapter)
-  await repo.saveSettings({ defaultOs: 'ios', theme: 'dark', lastSelectedProtocolId: 'p1', defaultProtocolId: 'p2', privacyNoticeAccepted: true, picoBaseUrl: 'http://10.0.0.5', themeFamily: 'resqdocs' as const, dismissedHints: ['tristate'], headingPattern: '## {titel} ', headingFill: '-', headingWidth: 40, pznAutoCheck: true, appUpdateCheck: false, scannerMode: 'webview_standard', scannerDiagnostics: true, caseDraftTtlHours: 4, typingDelayMs: 30, hapticsLevel: 1 })
-  assert.deepEqual(await repo.loadSettings(), { defaultOs: 'ios', theme: 'dark', lastSelectedProtocolId: 'p1', defaultProtocolId: 'p2', privacyNoticeAccepted: true, picoBaseUrl: 'http://10.0.0.5', themeFamily: 'resqdocs' as const, dismissedHints: ['tristate'], headingPattern: '## {titel} ', headingFill: '-', headingWidth: 40, pznAutoCheck: true, appUpdateCheck: false, scannerMode: 'webview_standard', scannerDiagnostics: true, caseDraftTtlHours: 4, typingDelayMs: 30, hapticsLevel: 1 })
+  await repo.saveSettings({ defaultOs: 'ios', theme: 'dark', lastSelectedProtocolId: 'p1', defaultProtocolId: 'p2', privacyNoticeAccepted: true, picoBaseUrl: 'http://10.0.0.5', themeFamily: 'resqdocs' as const, dismissedHints: ['tristate'], headingPattern: '## {titel} ', headingFill: '-', headingWidth: 40, pznAutoCheck: true, appUpdateCheck: false, scannerMode: 'webview_standard', scannerDiagnostics: true, caseDraftTtlHours: 4, typingDelayMs: 30, hapticsLevel: 1, optionSearchPosition: 'top' })
+  assert.deepEqual(await repo.loadSettings(), { defaultOs: 'ios', theme: 'dark', lastSelectedProtocolId: 'p1', defaultProtocolId: 'p2', privacyNoticeAccepted: true, picoBaseUrl: 'http://10.0.0.5', themeFamily: 'resqdocs' as const, dismissedHints: ['tristate'], headingPattern: '## {titel} ', headingFill: '-', headingWidth: 40, pznAutoCheck: true, appUpdateCheck: false, scannerMode: 'webview_standard', scannerDiagnostics: true, caseDraftTtlHours: 4, typingDelayMs: 30, hapticsLevel: 1, optionSearchPosition: 'top' })
 })
 
 test('Settings zurücksetzen', async () => {
@@ -128,7 +128,7 @@ test('Settings-Repository speichert NUR die bekannten Felder (kein Protokoll/Fre
     protocols: [{ id: 'x' }], patientName: 'Mustermann',
   })
   const stored = JSON.parse(adapter.dump()[SETTINGS_KEY])
-  assert.deepEqual(Object.keys(stored).sort(), ['appUpdateCheck', 'caseDraftTtlHours', 'defaultOs', 'defaultProtocolId', 'dismissedHints', 'hapticsLevel', 'headingFill', 'headingPattern', 'headingWidth', 'lastSelectedProtocolId', 'picoBaseUrl', 'privacyNoticeAccepted', 'pznAutoCheck', 'scannerDiagnostics', 'scannerMode', 'theme', 'themeFamily', 'typingDelayMs'])
+  assert.deepEqual(Object.keys(stored).sort(), ['appUpdateCheck', 'caseDraftTtlHours', 'defaultOs', 'defaultProtocolId', 'dismissedHints', 'hapticsLevel', 'headingFill', 'headingPattern', 'headingWidth', 'lastSelectedProtocolId', 'optionSearchPosition', 'picoBaseUrl', 'privacyNoticeAccepted', 'pznAutoCheck', 'scannerDiagnostics', 'scannerMode', 'theme', 'themeFamily', 'typingDelayMs'])
   assert.ok(!('protocols' in stored) && !('patientName' in stored))
 })
 
@@ -318,4 +318,16 @@ test('Einstellungen: Auswahl „Design“ bleibt, mit ResQDocs als einziger Mög
   assert.match(select, /v-model="settings\.themeFamily"/)
   assert.deepEqual([...select.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]), ['resqdocs'])
   assert.doesNotMatch(src, /Klassisch|value="classic"/)
+})
+
+test('optionSearchPosition: Standard unten, auch für alte Speicherstände; nur „top“ weicht ab', async () => {
+  const adapter = createFakeKeyValueAdapter()
+  const repo = createSettingsRepository(adapter)
+  assert.equal((await repo.loadSettings()).optionSearchPosition, 'bottom')
+  await adapter.set(SETTINGS_KEY, JSON.stringify({ defaultOs: 'ios' }))
+  assert.equal((await repo.loadSettings()).optionSearchPosition, 'bottom', 'alter Stand ohne Wert')
+  await adapter.set(SETTINGS_KEY, JSON.stringify({ optionSearchPosition: 'links' }))
+  assert.equal((await repo.loadSettings()).optionSearchPosition, 'bottom', 'ungültiger Wert')
+  await adapter.set(SETTINGS_KEY, JSON.stringify({ optionSearchPosition: 'top' }))
+  assert.equal((await repo.loadSettings()).optionSearchPosition, 'top')
 })

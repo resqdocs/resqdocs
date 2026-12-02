@@ -128,7 +128,7 @@ test('nach dem Plan-Scan schließt das Listen-Fenster mit, nach einer einzelnen 
   assert.match(plan, /bmpOpen\.value = false\n[\s\S]*\n  closeSheet\(\)\n\}/, 'ein ganzer Plan: ein Tipp auf „übernehmen“ führt zurück in den Einsatz')
   const packung = med.slice(med.indexOf('async function onPackagesDecoded('), med.indexOf('const suggestions = ref'))
   assert.ok(packung.length > 200)
-  assert.doesNotMatch(packung, /closeSheet|sheetOpen/, 'nach einer Packung folgt meist die nächste: Fenster bleibt')
+  assert.doesNotMatch(packung, /closeSheet|sheetOpen\.value = false/, 'nach einer Packung folgt meist die nächste: Fenster bleibt (vom Einsatz aus öffnet es sich)')
   const arzt = read('AerzteFunction.vue')
   const scan = arzt.slice(arzt.indexOf('function onScanApply('), arzt.indexOf('</script>'))
   assert.match(scan, /bmpOpen\.value = false\n  closeSheet\(\)/)
@@ -148,4 +148,38 @@ test('Packungen: jede PZN höchstens einmal, die Kamera kennt die vorhandenen PZ
   for (const teil of ["toggleLabel: 'Mehrere Packungen'", "doneLabel: 'Fertig'", "countOne: '1 Packung erfasst'", "countMany: '{n} Packungen erfasst'", "duplicateLabel: 'Schon in der Liste'", 'known: props.known ?? []', 'on: packageMultiOn.value']) assert.ok(overlay.includes(teil), teil)
   assert.match(overlay, /@multi-on="rememberMultiOn"/, 'die Stellung des Schalters wird gemerkt')
   assert.match(overlay, /function rememberMultiOn\(on: boolean\): void \{\n  packageMultiOn\.value = on\n\}/)
+})
+
+test('leere Liste: Knöpfe untereinander direkt unter der Zeile, nicht erst im Fenster (Maintainer 2026-11-30)', () => {
+  for (const f of LISTEN) {
+    const s = read(f)
+    const tpl = s.slice(s.indexOf('<template>'))
+    const actions = tpl.indexOf('data-list-empty-actions')
+    assert.ok(actions > 0, `${f}: Knöpfe für die leere Liste fehlen`)
+    // außerhalb des Fensters: vor <ListSheet …>, gleich nach der Ergebnis-Zeile
+    assert.ok(actions < tpl.indexOf('<ListSheet'), `${f}: Knöpfe stehen im Fenster statt unter der Zeile`)
+    assert.ok(actions > tpl.indexOf('data-list-open'), `${f}: Knöpfe gehören unter die Zeile`)
+    // untereinander, volle Breite (lange Beschriftung, kleine Handys)
+    assert.match(tpl, /<div v-if="leer" class="flex flex-col space-y-2" data-list-empty-actions>/)
+    assert.match(tpl, /data-list-empty-add @click="startAdd"/)
+    // nur solange nichts erfasst ist
+    assert.match(s, /const leer = computed\(\(\) => !rows\.value\.some\((medikament|arzt)RowHasData\)\)/)
+    // „＋“ öffnet das Fenster gleich mit einem neuen Eintrag
+    assert.match(s, /function startAdd\(\): void \{\n\s*openSheet\(\)\n\s*addRow\(\)/)
+  }
+  // Packung vom Einsatz aus gescannt: das Fenster zeigt Ergebnis und Meldung.
+  assert.match(read('MedplanFunction.vue'), /pkgScanOpen\.value = false[^\n]*\n\s*sheetOpen\.value = true/)
+})
+
+test('Knöpfe im Fenster stehen fest unten, auch bei langen Listen und über der Tastatur (Maintainer 2026-11-30)', () => {
+  const sheet = read('ListSheet.vue')
+  const foot = sheet.slice(sheet.indexOf('<footer'), sheet.indexOf('</footer>'))
+  assert.match(foot, /<slot name="actions" \/>/, 'Slot „actions“ im festen Fuß, nicht im scrollenden Inhalt')
+  for (const f of LISTEN) {
+    const s = read(f)
+    const actions = s.slice(s.indexOf('<template #actions>'), s.indexOf('</ListSheet>'))
+    assert.match(actions, /data-aktionsleiste/, `${f}: Aktionsleiste gehört in den festen Fuß`)
+    // eine neu angelegte Karte rückt ganz ins Bild, statt unter den Knöpfen zu liegen
+    assert.match(s, /closest\?\.\('\[data-list-edit-card\]'\)\?\.scrollIntoView\(\{ block: 'nearest' \}\)/)
+  }
 })

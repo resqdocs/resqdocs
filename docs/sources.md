@@ -552,6 +552,100 @@ vergleicht beide.
   Gelöschte zurück. Zurück kommen auch die Eingaben des laufenden Einsatzes zu diesen Elementen. Gilt nur für den
   Aufbau der Vorlage; im Einsatz bleibt die Rückfrage (Produktregel).
 
+## Bildrate auf iOS
+
+> Stand 2026-12-01, Rückmeldung des Maintainers (iPhone 17 Pro): „jede Animation wirkt wie 20fps und nicht 60 fps“.
+> Angewandt in `apps/pico-pwa/ios/App/App/Info.plist`.
+
+- Gemessen im Browser (Chromium, Rechenleistung vierfach gedrosselt, Praxisvorlage mit 20 Abschnitten, 56 Feldern,
+  6 Funktionen): Start, Tab-Wechsel, Auf- und Zuklappen, Scrollen, Fenster und Vorschau halten 60 Bilder pro
+  Sekunde, keine langen Rechenpausen außer beim Laden (221 ms) und beim Wechsel der Vorlage (81 ms). An der
+  Rechenleistung liegt der Eindruck nicht.
+- iPhones mit ProMotion zeigen das System mit bis zu 120 Hz. Apps bleiben ohne Freigabe darunter: „If you don’t
+  enable this support, Core Animation won’t access higher frame rates (above 60Hz). In these cases, other animations
+  or GUI operations may affect the rate at which Core Animation calls your CADisplayLink callback.“ Apple,
+  Optimizing iPhone and iPad apps to support ProMotion displays:
+  <https://developer.apple.com/documentation/quartzcore/optimizing-iphone-and-ipad-apps-to-support-promotion-displays>;
+  Schlüssel: „A Boolean value that allows your app to access frame rates higher than the system’s default.“
+  <https://developer.apple.com/documentation/bundleresources/information-property-list/cadisableminimumframedurationonphone>
+  → `CADisableMinimumFrameDurationOnPhone` = true. Ob die Web-Ansicht der App davon in vollem Umfang profitiert,
+  zeigt nur das Gerät (im Browser nicht messbar); deshalb als einzelne Änderung zum Vergleich.
+- Zweiter Schritt (2026-12-02, Maintainer nach dem ersten: „Fühlt sich besser an“, „Dann machen wir weiter“),
+  angewandt in `apps/pico-pwa/src/style.css` („Flüssige Animationen“). Gemessen, welche Animationen wirklich
+  laufen (`document.getAnimations()`, WebKit) und was sie kosten (Chromium-Trace, Praxisvorlage):
+  - WebKit startete bei jedem Auf- und Zuklappen, Tab-Wechsel und Umschalten zur Vorschau rund 31 „radio“-
+    Animationen von daisyUI gleichzeitig (Innenabstand 5 → 3 → 5 px an jedem gewählten Auswahlpunkt der Seite).
+    Chromium nur eine. Abgeschaltet: Der Punkt erscheint sofort.
+  - Auf- und Zuklappen eines Abschnitts animierte Höhe, Mindesthöhe und Innenabstand: 14 bis 17 Mal neu anordnen
+    und rund 190 Zeichenschritte je Klappen. Jetzt springt die Höhe, der Inhalt blendet 160 ms ein (nur Deckkraft):
+    1 bis 3 Mal neu anordnen, rund 18 Zeichenschritte.
+  - Tab-Wechsel: 10 bis 18 Mal neu anordnen, jetzt 3 bis 11 (die Marke unter dem Tab animiert ihre Breite nicht mehr).
+  - Regel für Neues: Animiert werden nur Deckkraft und Verschiebung (laufen auf der Grafikkarte, auch mit 120 Hz).
+    Der vermutete Schatten beim Öffnen eines Fensters ändert seinen Wert nicht und kostet nichts.
+
+## Wischgesten auf iOS
+
+> Stand 2026-12-01, Auftrag des Maintainers („die typische iOS-Wischgeste auch mit einarbeiten“). Angewandt in
+> `apps/pico-pwa/src/shell/swipeGestures.ts` (Regeln: `swipeRules.ts`), nur iOS; Android behält die Zurück-Geste des
+> Systems (`shell/back.ts`). Zitate aus Apples Human Interface Guidelines, abgerufen am 2026-12-01.
+
+- Nach unten ziehen schließt ein Blatt: „Support swiping to dismiss a sheet. People expect to swipe vertically to
+  dismiss a sheet instead of tapping a dismiss button. If people have unsaved changes in the sheet when they begin
+  swiping to dismiss it, use an action sheet to let them confirm their action.“ Apple, Sheets:
+  <https://developer.apple.com/design/human-interface-guidelines/sheets>
+  → Blätter von unten (Rechner, Scan-Auswahl, Menüs) lassen sich wegziehen. Geschlossen wird über den Weg, den das
+  Fenster selbst hat (wie der Tipp daneben). Ein Rechner mit geänderten Werten ist gesperrt (`data-swipe-locked`):
+  Er folgt dem Finger nur gedämpft und bleibt offen, nichts wird stillschweigend verworfen.
+- Auch ein Fenster über den ganzen Bildschirm: „Always give people an obvious way to dismiss a modal view. […] in
+  iOS, iPadOS, and watchOS apps, people typically expect to find a button in the top toolbar or swipe down“. Apple,
+  Modality: <https://developer.apple.com/design/human-interface-guidelines/modality>
+  → Medikationsplan, Kontakte, große Auswahl, Lückentext, Optionen bearbeiten und großes Textfeld schließen beim
+  Ziehen an der Titelzeile, wie „Fertig“. Nur dort: In der Liste gehört das Ziehen dem Scrollen.
+- „Zurück“ gehört zur Navigation, nicht zu Fenstern: „The Back button lets people navigate to a previous step in a
+  multi-step flow or to a parent view in a hierarchy. It isn’t intended to dismiss a sheet.“ Apple, Sheets (wie oben)
+  → Wischen vom linken Rand führt nur aus Unterseiten zurück (Vorlage → Liste, Einstellungen → Übersicht), mit
+  demselben Schritt wie die Zurück-Geste von Android (aus Eigenschaften oder Vorschau erst in den Aufbau). Liegt
+  ein Fenster darüber, gibt es die Geste nicht; einen Tab wechselt sie nie.
+- Gesten ergänzen die Knöpfe: „Use shortcut gestures to supplement standard gestures, not replace them.“ Apple,
+  Gestures: <https://developer.apple.com/design/human-interface-guidelines/gestures>
+  → ‹ und „Fertig“ bleiben überall.
+- Rückmeldung während der Geste: „As people perform a gesture in your app, provide feedback that helps them predict
+  its results“. Apple, Gestures (wie oben)
+  → Seite bzw. Fenster folgen dem Finger; ausgelöst wird erst beim Loslassen ab gut einem Drittel der Strecke oder
+  bei schnellem Wischen, sonst federt die Fläche zurück.
+- Kein Konflikt mit dem System: „Avoid conflicting with gestures that access system UI.“ Apple, Gestures (wie oben)
+  → Der Randbereich für „zurück“ ist 20 px breit und gilt nur auf der Seite (nicht in Kopfzeile und Tab-Leiste);
+  Ziehen nach unten beginnt nie im obersten Streifen (Mitteilungszentrale). Rückfragen, Kamera und Prüf-Fenster
+  haben keine Geste.
+- Geprüft im Browser (Chromium mit echten Touch-Ereignissen, WebKit mit nachgebauten): alle Fälle oben, dazu
+  Wiederöffnen eines weggezogenen Fensters und kein seitliches Überlaufen der Seite. Nicht im Browser prüfbar: das
+  Zusammenspiel mit dem Scrollen von iOS und das Gefühl am Gerät. Gerätetest durch den Maintainer.
+
+## Große Auswahl: Liste über den ganzen Bildschirm
+
+> Stand 2026-11-30, Entscheidung des Maintainers nach bedienbarer Vorschau (zwei Varianten: Suchfeld oben, Suchfeld
+> unten). Angewandt in `apps/pico-pwa/src/components/rebuild/OptionSearchList.vue`, gilt ab `OPTION_SEARCH_MIN`
+> Optionen (`packages/shared/textSearch.ts`) für Einfach- und Mehrfachauswahl.
+
+- Vorher klappte die durchsuchbare Liste unter dem Feld auf und schwebte über den folgenden Abschnitten; mit offener
+  Tastatur blieben am Handy nur wenige Zeilen (Bildschirmfoto des Maintainers, Einsatzstichwort). Eine lange Liste
+  mit Suche ist eine eigene Aufgabe wie Medikationsplan und Kontakte, deshalb dasselbe Muster: Zeile mit der
+  Auswahl im Einsatz, ein Tipp öffnet die Liste über den ganzen Bildschirm, „Fertig“ oben. Begründung und Quellen
+  wie unter „Listen-Funktionen: Ergebnis-Zeile und Fenster“ (Apple, Human Interface Guidelines, Modality).
+- Suchfeld unten über der Tastatur als Standard (Maintainer: „große Auswahl mit der Suche unten besser“), in den
+  App-Einstellungen nach oben stellbar („Suche in langen Auswahllisten“), weil es eine Frage der Gewohnheit ist
+  (Maintainer: „daraus könnten wir ja eine Option machen wie es der user haben möchte“).
+- Gewählte Optionen stehen bei Mehrfachauswahl oben unter „Gewählt“. Nach dem Ankreuzen bleiben Suchbegriff,
+  Treffer und Tastatur stehen, der Suchbegriff ist markiert wie in der Adresszeile von Safari (Maintainer
+  2026-12-01: erst „wenn man suchen nutzt sollte suchen offen bleiben“, dann zum Leeren „eigentlich ziemlich gut“,
+  zum Kompromiss „sehr gut“): Weitere Treffer derselben Suche kreuzt man an, die nächste Nummer tippt man einfach,
+  sie ersetzt den markierten Begriff. Kein Schalter in den Einstellungen nötig. Einfachauswahl schließt mit dem Tipp
+  auf eine Option.
+  Nach Code-Review (2026-12-01): gilt nur während einer Suche (bei leerem Suchfeld schließt das Ankreuzen die
+  Tastatur, die Liste hat die volle Höhe); ein Tipp ins Suchfeld markiert den Begriff erneut, erst der zweite setzt
+  die Schreibmarke; eine eben abgehakte Option bleibt bis zum nächsten Suchwechsel sichtbar.
+- Nicht am Gerät gemessen: Bedienung mit einer Hand, Höhe über der Tastatur auf kleinen Geräten. Gerätetest folgt.
+
 ## Listen-Funktionen: Ergebnis-Zeile und Fenster
 
 > Stand 2026-11-25, Entscheidung des Maintainers nach bedienbarer Vorschau. Angewandt in
@@ -574,6 +668,15 @@ vergleicht beide.
 - Ein Muster für alle Funktionen: Im Einsatz steht eine Zeile mit dem Ergebnis, ein Tipp öffnet die Eingabe. Die
   Zeile zeigt die Einträge so, wie sie im Protokolltext stehen (dieselbe Quelle wie der Renderer), bei leerer Liste
   den Standardtext der Vorlage.
+- Leere Liste (Maintainer 2026-11-30 nach bedienbarer Vorschau: „es braucht jetzt einfach mindestens einen Klick
+  mehr“): Solange nichts erfasst ist, stehen die Knöpfe des Fensters direkt unter der Zeile, untereinander und in
+  voller Breite (Maintainer: „zwei buttons die untereinander sind“, auch auf kleinen Handys). „＋ Medikament“ bzw.
+  „＋ Eintrag“ öffnet das Fenster gleich mit einem neuen Eintrag, der Scan startet ohne Umweg. Mit dem ersten
+  Eintrag verschwinden sie. Gemessen in der Vorschau: drei Medikamente von Hand 4 statt 5 Tipps, Plan-Scan bis zur
+  Kamera 2 statt 3.
+- Im Fenster stehen „＋“ und „Scannen“ fest unten, bei offener Tastatur direkt darüber (Maintainer 2026-11-30 nach
+  Gerätetest mit 14 Medikamenten: Am Ende der Liste verschwanden sie aus dem Bild). Eine neu angelegte Karte rückt
+  ganz ins Bild.
 - Eingaben gelten sofort, wie bisher in der Liste: kein „Abbrechen“, „Fertig“ schließt nur. Löschen fragt im
   Einsatz weiter nach (Produktregel); die Rückfrage liegt über dem Fenster, ebenso Scan-Auswahl und Vorschläge.
 - Fokus und Zurück-Taste: Beim Schließen geht der Fokus zurück auf die Zeile (W3C, ARIA APG, Dialog (Modal):
