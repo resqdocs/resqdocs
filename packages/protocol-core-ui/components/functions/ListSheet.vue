@@ -48,9 +48,12 @@ onBeforeUnmount(() => kb.stop())
         <div class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-4 py-3" data-list-sheet-body>
           <slot />
         </div>
-        <!-- Über der Tastatur braucht der Fuß keinen Abstand für den Home-Balken. -->
-        <footer class="shrink-0 border-t border-base-300 px-4 pt-2" :class="covered ? 'pb-2' : 'pb-[calc(0.5rem+env(safe-area-inset-bottom))]'">
-          <p class="text-xs text-base-content/75">Wird automatisch gespeichert</p>
+        <!-- Über der Tastatur braucht der Fuß keinen Abstand für den Home-Balken. Der Slot „actions“ (＋ und Scannen)
+             steht fest unten, auch bei langen Listen und über der Tastatur (Maintainer 2026-11-30: „vielleicht rasten
+             wir sie einfach bottom ein“). Bei offener Tastatur entfällt der Hinweis darunter, damit Platz bleibt. -->
+        <footer class="flex shrink-0 flex-col space-y-2 border-t border-base-300 px-4 pt-2" :class="covered ? 'pb-2' : 'pb-[calc(0.5rem+env(safe-area-inset-bottom))]'" data-list-sheet-foot>
+          <slot name="actions" />
+          <p v-if="!($slots.actions && covered)" class="text-xs text-base-content/75">Wird automatisch gespeichert</p>
         </footer>
       </div>
       <button type="button" class="modal-backdrop max-sm:hidden" aria-label="Schließen" tabindex="-1" @click="emit('close')"></button>

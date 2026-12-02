@@ -15,6 +15,7 @@ import { App as CapApp } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import { closeLayer, installEscapeClose, topLayer } from '@resqdocs/protocol-core-ui/backLayer'
 import { activeTab } from '@/composables/useActiveTab'
+import { installSwipeGestures, type SwipeBackTarget } from './swipeGestures'
 import { HOME_TAB, headerSubpage, nextBackStep, openSubpage, type BackStep, type BackTab, type Subpage, type SubpageHeader } from './backRules'
 
 const subpages: Subpage[] = []
@@ -54,6 +55,19 @@ export function handleBack(): BackStep {
   return step
 }
 
+/**
+ * Wischen vom linken Rand (iOS): die offene Unterseite des sichtbaren Tabs samt der Fläche, die dem Finger folgt.
+ * Derselbe Schritt wie bei der Zurück-Geste von Android (aus Eigenschaften oder Vorschau erst in den Aufbau, dann
+ * zur Liste). null, wenn keine Unterseite offen ist oder ein Fenster darüber liegt: Fenster schließt man nicht
+ * mit „zurück“, sondern nach unten (swipeGestures.ts). Einen Tab-Wechsel löst das Wischen nie aus.
+ */
+export function swipeBackTarget(): SwipeBackTarget | null {
+  if (topLayer()) return null
+  const subpage = openSubpage(subpages, activeTab.value)
+  const page = document.querySelector<HTMLElement>(`[data-tab-scroll="${activeTab.value}"]`)
+  return subpage && page ? { page, back: () => subpage.close() } : null
+}
+
 /** Einmal beim Start der App. */
 export function installAppBack(): void {
   if (Capacitor.getPlatform() === 'android') {
@@ -63,6 +77,8 @@ export function installAppBack(): void {
     }).catch(() => {})
     return
   }
+  // iOS (und die Vorschau im Browser): Wischgesten statt Zurück-Taste.
+  installSwipeGestures(swipeBackTarget)
   if (Capacitor.isNativePlatform()) return // iOS: keine Zurück-Taste
   installEscapeClose()
   document.addEventListener('backbutton', () => {

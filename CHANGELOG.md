@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
+## [2.5.0] - 2026-12-03
+
+### Added
+
+- Swipe gestures on iPhone: swiping from the left edge goes back from an opened template and from the settings subpages; bottom sheets and full-screen windows can be dragged down to close (windows at their title bar)
+- Empty lists: the medication list and the contacts show their add and scan buttons directly below the row as long as nothing has been entered
+- Setting for the search field in long option lists: at the bottom above the keyboard or at the top
+
+### Changed
+
+- Long option lists (16 options or more) open full screen; chosen options are shown at the top, and after ticking an option the search term stays selected, so further hits can be ticked or a new number typed over it
+- Medication list and contacts: the add and scan buttons stay fixed at the bottom of the window, also with long lists and above the keyboard
+- Smoother animations: full frame rate on 120 Hz iPhones; sections open and close instantly and their content fades in
+- Dependency updates (Vite 8.4, daisyUI 5.8.3, CameraX 1.7.0, ZIPFoundation 0.9.21)
+
+### Fixed
+
+- Required multi-select: unticking the only default option showed an empty checkbox although the option stayed selected
+
 ## [2.4.0] - 2026-11-29
 
 ### Added

@@ -86,3 +86,56 @@ test('abgehakte letzte Option: die Mehrfachauswahl bleibt offen statt einzuklapp
   assert.match(script, /emptiedByUncheck\.value = next\.state === 'excluded' && !props\.node\.required/)
   assert.match(source, /<div v-if="showMultiOptions" class="pl-9">/)
 })
+
+test('große Auswahl: Liste über den ganzen Bildschirm, Suchfeld standardmäßig unten (Maintainer 2026-11-30)', () => {
+  const list = readFileSync(fileURLToPath(new URL('OptionSearchList.vue', import.meta.url)), 'utf8')
+  // Fenster wie ListSheet: an body, eigene Ebene, kein natives showModal (darüber muss noch etwas öffnen können).
+  assert.match(list, /<Teleport to="body">/)
+  assert.match(list, /class="modal modal-open modal-top z-\[35\]/)
+  assert.doesNotMatch(list, /\.showModal\(/)
+  // Zurück (Android) und Esc laufen über „Fertig“.
+  assert.match(list, /data-back-close data-option-search-done/)
+  // iOS öffnet die Tastatur nur, wenn der Fokus im selben Tipp im Suchfeld landet: Fenster direkt am DOM einblenden.
+  assert.match(list, /w\.hidden = false[^\n]*\n\s*searchInput\.value\?\.focus/)
+  // Standard unten; nur die Einstellung „top“ stellt das Suchfeld nach oben.
+  assert.match(list, /searchAtTop = computed\(\(\) => settings\.optionSearchPosition === 'top'\)/)
+  const types = readFileSync(fileURLToPath(new URL('../../storage/types.ts', import.meta.url)), 'utf8')
+  assert.match(types, /optionSearchPosition: 'bottom',/)
+})
+
+test('große Auswahl: Ankreuzen lässt die Suche markiert stehen, das Suchfeld behält den Fokus (Maintainer 2026-12-01)', () => {
+  const list = readFileSync(fileURLToPath(new URL('OptionSearchList.vue', import.meta.url)), 'utf8')
+  const toggle = list.slice(list.indexOf('function toggle('), list.indexOf('function onSearchTap('))
+  assert.doesNotMatch(toggle, /query\.value = ''/, 'Suchbegriff bleibt nach dem Ankreuzen')
+  assert.equal(list.split('@pointerdown="keepSearch"').length - 1, 2, 'beide Checkbox-Zeilen (Gewählt und Treffer)')
+  // nur WÄHREND einer Suche: bei leerem Suchfeld schließt das Ankreuzen die Tastatur, die Liste hat die volle Höhe
+  assert.match(list, /const searching = !!input && document\.activeElement === input && query\.value\.trim\(\) !== ''/)
+  assert.match(list, /if \(searching\) e\.preventDefault\(\)/)
+  // Kompromiss: Begriff bleibt, ist markiert; lostippen ersetzt ihn
+  assert.match(toggle, /input\.setSelectionRange\(0, input\.value\.length\)/)
+  // Rückfallweg (Android: der Tipp auf die Zeile nimmt den Fokus doch): zurück ins Suchfeld, Tastatur bleibt
+  assert.match(toggle, /if \(document\.activeElement !== input\) input\.focus\(\{ preventScroll: true \}\)/)
+})
+
+test('große Auswahl: der Merker gehört zu einem Tipp, ein Tipp ins Suchfeld markiert den Begriff erneut', () => {
+  const list = readFileSync(fileURLToPath(new URL('OptionSearchList.vue', import.meta.url)), 'utf8')
+  // abgebrochener Tipp (die Liste scrollt): Merker sofort weg, sonst risse ein späteres Ankreuzen den Fokus ins Suchfeld
+  assert.match(list, /if \(e\.type === 'pointercancel'\) \{\n\s*searchTap = 0/)
+  assert.equal(list.split('@pointerup="endTap" @pointercancel="endTap"').length - 1, 2)
+  // Tipp ins Suchfeld bei markiertem Begriff: wieder alles markieren (sonst hinge die neue Nummer am alten Begriff)
+  const tap = list.slice(list.indexOf('function onSearchTap('), list.indexOf('function pick('))
+  assert.match(tap, /if \(!replaceOnTap\) return\n\s*replaceOnTap = false/, 'nur der erste Tipp, der zweite setzt die Schreibmarke')
+  assert.match(tap, /setTimeout\(\(\) => \{\n\s*if \(document\.activeElement === input && input\.value\) input\.setSelectionRange\(0, input\.value\.length\)/, 'nach dem Klick: der Browser setzt die Schreibmarke erst danach')
+  assert.equal(list.split('@click="onSearchTap"').length - 1, 2, 'Suchfeld oben und unten')
+  assert.equal(list.split('@input="onSearchInput"').length - 1, 2)
+})
+
+test('große Auswahl: eben Abgehaktes bleibt bis zum Suchwechsel stehen, das Kästchen zeigt den echten Stand', () => {
+  const list = readFileSync(fileURLToPath(new URL('OptionSearchList.vue', import.meta.url)), 'utf8')
+  assert.match(list, /const kept = unticked\.value\.filter\(\(o\) => !selectedSet\.value\?\.has\(o\) && !rest\.includes\(o\)\)/)
+  assert.match(list, /watch\(query, \(\) => \{\n\s*unticked\.value = \[\]/)
+  // Pflichtfeld: einzige Standard-Option abgehakt -> das Feld lehnt ab, das Kästchen darf nicht leer stehen bleiben
+  assert.match(list, /if \(box\?\.isConnected\) box\.checked = !!selectedSet\.value\?\.has\(opt\)/)
+  assert.match(source, /box\.isConnected \? \(box\.checked = selectedOptionSet\.value\.has\(opt\)\) : 0/)
+  assert.equal(source.split('@change="toggleMulti(opt, $event)"').length - 1, 2, 'beide Checkbox-Listen im Feld')
+})

@@ -297,3 +297,43 @@ textarea::placeholder { color: color-mix(in oklab, var(--color-base-content) 70%
   label:has(> input[type="checkbox"], > input[type="radio"]):active { transform: none; }
 }
 
+
+/* --- Flüssige Animationen (Maintainer 2026-12-01, iPhone 17 Pro: „jede Animation wirkt wie 20fps“) ---
+   Regel: Animiert werden nur Deckkraft und Verschiebung. Die übernimmt die Grafikkarte, auch mit 120 Hz. Alles, was
+   Größe, Abstand oder Höhe animiert, ordnet in jedem Bild die Seite neu an und läuft in der Web-Ansicht von iOS
+   höchstens mit 60 Hz, bei viel Inhalt sichtbar ruckelnd. Gemessen in WebKit und Chromium, Quellen und Zahlen in
+   docs/sources.md („Bildrate auf iOS“). */
+
+/* Auswahlpunkte: daisyUI lässt jeden gewählten Punkt beim Erscheinen kurz „pumpen“ (Innenabstand 5 → 3 → 5 px).
+   WebKit startet das bei JEDEM Auf- und Zuklappen, Tab-Wechsel und Umschalten zur Vorschau für alle gewählten Punkte
+   der Seite neu (gemessen: 31 gleichzeitig), jede davon ordnet die Seite je Bild neu an. Der Punkt erscheint jetzt
+   sofort. */
+.radio:checked,
+.radio[aria-checked='true'] {
+  animation: none;
+}
+
+/* Abschnitte: daisyUI animiert beim Auf- und Zuklappen Höhe, Mindesthöhe und Innenabstand (je Bild neu anordnen und
+   rund 190 Zeichenschritte je Klappen). Die Höhe springt jetzt, der Inhalt blendet kurz ein. */
+.collapse:not(td, tr, colgroup),
+.collapse:not(td, tr, colgroup):is(details)::details-content,
+.collapse-content {
+  transition: none;
+}
+/* Nur Deckkraft, keine Verschiebung: Die Animation beginnt auch neu, wenn der Tab wieder sichtbar wird; eine
+   Bewegung fiele dort als kleiner Ruck auf. */
+@keyframes rd-section-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  details.collapse[open] > .collapse-content {
+    animation: rd-section-in 160ms ease-out;
+  }
+}
+
+/* Tab-Leiste: Die Marke unter dem aktiven Tab wechselt nur die Farbe, ihre Breite wird nicht mehr animiert. */
+.dock > :not(:where(script, style, template))::after {
+  transition: background-color 0.1s ease-out;
+}
