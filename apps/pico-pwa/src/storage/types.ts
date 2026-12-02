@@ -69,6 +69,11 @@ export interface AppSettings {
    * (nur Ergebnisse), 2 = normal, 3 = viel. Standard 2. Zuordnung der Stellen: shell/hapticsRules.ts.
    */
   hapticsLevel: number
+  /**
+   * Lange Auswahllisten (ab OPTION_SEARCH_MIN Optionen) im Einsatz: Suchfeld unten über der Tastatur (Standard,
+   * Maintainer 2026-11-30) oder oben unter dem Kopf. components/rebuild/OptionSearchList.vue.
+   */
+  optionSearchPosition: 'bottom' | 'top'
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -91,6 +96,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   caseDraftTtlHours: 3,
   typingDelayMs: 45,
   hapticsLevel: 2,
+  optionSearchPosition: 'bottom',
 }
 
 /** Neutraler, wiederverwendbarer Block (z. B. „Mitfahrtverweigerung"). KEINE Patientendaten. */

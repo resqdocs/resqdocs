@@ -71,6 +71,9 @@ function setEditName(el: unknown): void {
   if (el && focusNext) {
     focusNext = false
     focusWhenAttached(el as HTMLInputElement)
+    // Die neue Karte ganz ins Bild holen: Die Knöpfe stehen fest unten (ListSheet, Slot „actions“), sonst lägen
+    // Stärke/Hinweis bzw. Telefon unter ihnen.
+    requestAnimationFrame(() => (el as HTMLElement).closest?.('[data-list-edit-card]')?.scrollIntoView({ block: 'nearest' }))
   }
 }
 
@@ -167,6 +170,14 @@ function closeSheet(): void {
   sheetOpen.value = false
   void nextTick(() => opener.value?.focus({ preventScroll: true })) // Fokus zurück auf die Zeile, von der man kam
 }
+// Leere Liste: die Knöpfe stehen direkt unter der Zeile (Maintainer 2026-11-30: „mindestens einen Klick mehr“,
+// „zwei Buttons untereinander“). „＋ Medikament“ öffnet das Fenster gleich mit einem neuen Eintrag, „Scannen“ die
+// Auswahl Packung/Plan ohne Umweg. Mit dem ersten Eintrag verschwinden sie, dann öffnet die Zeile das Fenster.
+const leer = computed(() => !rows.value.some(medikamentRowHasData))
+function startAdd(): void {
+  openSheet()
+  addRow()
+}
 function addRow(): void {
   const cleaned = rows.value.filter(medikamentRowHasData) // nur WIRKLICH leere Zeilen aufraeumen (Eingaben nie stumm verwerfen)
   focusNext = true // der Funktions-Ref der neuen Karte fokussiert beim Mount
@@ -192,6 +203,7 @@ function startPackageScan(): void {
  *  in der Liste steht oder im selben Durchgang doppelt kam, wird nicht noch einmal aufgenommen (Meldung darunter). */
 async function onPackagesDecoded(results: unknown[]): Promise<void> {
   pkgScanOpen.value = false // die Kamera ist fertig -> schließen; das Listen-Fenster bleibt offen
+  sheetOpen.value = true // vom Einsatz aus gescannt (leere Liste): das Fenster zeigt Ergebnis und Meldung
   if (!medplanScan) return
   const scan = medplanScan
   const plan = planPackageScan(results.map((p) => scan.pznFromPackage(p)), rows.value.map((r) => r.pzn))
@@ -401,6 +413,14 @@ function pickScan(kind: 'package' | 'plan'): void {
       <span v-else class="min-w-0 flex-1 truncate text-sm italic text-base-content/75">Noch nichts erfasst — antippen zum Eingeben</span>
       <span class="shrink-0 text-base-content/75" aria-hidden="true">✎</span>
     </button>
+    <!-- Leere Liste: Knöpfe untereinander direkt unter der Zeile (auch auf kleinen Handys und bei großer Schrift). -->
+    <div v-if="leer" class="flex flex-col space-y-2" data-list-empty-actions>
+      <button type="button" class="btn btn-sm h-auto min-h-11 w-full gap-2 whitespace-normal py-2 leading-tight btn-primary" data-list-empty-add @click="startAdd"><span aria-hidden="true">＋</span> Medikament</button>
+      <button v-if="medplanScan" type="button" class="btn btn-sm h-auto min-h-11 w-full gap-2 whitespace-normal py-2 leading-tight btn-outline" aria-haspopup="dialog" :aria-expanded="scanPickerOpen" data-list-empty-scan @click="scanPickerOpen = true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-5 w-5 shrink-0" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 0 1 5.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 0 0-1.134-.175 2.31 2.31 0 0 1-1.64-1.055l-.822-1.316a2.192 2.192 0 0 0-1.736-1.039 48.774 48.774 0 0 0-5.232 0 2.192 2.192 0 0 0-1.736 1.039l-.822 1.316Z" /><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0ZM18.75 10.5h.008v.008h-.008V10.5Z" /></svg>
+        Scannen
+      </button>
+    </div>
 
     <ListSheet v-if="sheetOpen" :title="label" @close="closeSheet">
     <template v-for="(r, i) in rows" :key="i">
@@ -421,6 +441,7 @@ function pickScan(kind: 'package' | 'plan'): void {
       <div
         v-else
         class="flex flex-col space-y-2 rounded-xl border border-primary/40 bg-base-200 p-3 ring-1 ring-primary/20"
+        data-list-edit-card
         @keydown.esc.stop="closeEdit"
       >
         <div class="flex items-center gap-2">
@@ -491,16 +512,18 @@ function pickScan(kind: 'package' | 'plan'): void {
     <button v-if="rows.length" type="button" class="btn btn-ghost btn-sm mb-1 min-h-11 self-end text-error" :aria-label="`Alle zurücksetzen: ${label}`" @click="requestRemoveAll">Alle zurücksetzen</button>
     <p v-if="!rows.length" class="text-xs italic text-base-content/75">Noch keine Medikamente erfasst.</p>
 
-    <!-- Aktionsleiste: 1 Primaer (manuell) + 1 Sekundaer (Scannen, Kamera-Symbol) -> Auswahl-Sheet.
-         Umbrechen statt ueberlaufen (wie bei Kontakte/Aerzte), sonst wird die Seite bei grosser Schrift zu breit. -->
-    <div class="flex flex-wrap gap-2" data-aktionsleiste>
-      <button type="button" class="btn btn-primary btn-sm h-auto min-h-11 min-w-0 shrink grow gap-1 whitespace-normal py-2 leading-tight" @click="addRow"><span aria-hidden="true">＋</span> Medikament</button>
-      <button v-if="medplanScan" type="button" class="btn btn-outline btn-sm h-auto min-h-11 min-w-0 shrink grow gap-2 whitespace-normal py-2 leading-tight" aria-haspopup="dialog" :aria-expanded="scanPickerOpen" @click="scanPickerOpen = true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-5 w-5 shrink-0" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 0 1 5.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 0 0-1.134-.175 2.31 2.31 0 0 1-1.64-1.055l-.822-1.316a2.192 2.192 0 0 0-1.736-1.039 48.774 48.774 0 0 0-5.232 0 2.192 2.192 0 0 0-1.736 1.039l-.822 1.316Z" /><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0ZM18.75 10.5h.008v.008h-.008V10.5Z" /></svg>
-        Scannen
-      </button>
-    </div>
-    <p v-if="pkgScanMsg" class="text-xs" :class="pkgScanMsg.kind === 'ok' ? 'text-success' : 'text-warning'" role="status" data-package-scan-msg>{{ pkgScanMsg.text }}</p>
+    <template #actions>
+      <!-- Aktionsleiste: 1 Primaer (manuell) + 1 Sekundaer (Scannen, Kamera-Symbol) -> Auswahl-Sheet.
+           Umbrechen statt ueberlaufen (wie bei Kontakte/Aerzte), sonst wird die Seite bei grosser Schrift zu breit. -->
+      <div class="flex flex-wrap gap-2" data-aktionsleiste>
+        <button type="button" class="btn btn-primary btn-sm h-auto min-h-11 min-w-0 shrink grow gap-1 whitespace-normal py-2 leading-tight" @click="addRow"><span aria-hidden="true">＋</span> Medikament</button>
+        <button v-if="medplanScan" type="button" class="btn btn-outline btn-sm h-auto min-h-11 min-w-0 shrink grow gap-2 whitespace-normal py-2 leading-tight" aria-haspopup="dialog" :aria-expanded="scanPickerOpen" @click="scanPickerOpen = true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-5 w-5 shrink-0" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 0 1 5.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 0 0-1.134-.175 2.31 2.31 0 0 1-1.64-1.055l-.822-1.316a2.192 2.192 0 0 0-1.736-1.039 48.774 48.774 0 0 0-5.232 0 2.192 2.192 0 0 0-1.736 1.039l-.822 1.316Z" /><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0ZM18.75 10.5h.008v.008h-.008V10.5Z" /></svg>
+          Scannen
+        </button>
+      </div>
+      <p v-if="pkgScanMsg" class="text-xs" :class="pkgScanMsg.kind === 'ok' ? 'text-success' : 'text-warning'" role="status" data-package-scan-msg>{{ pkgScanMsg.text }}</p>
+    </template>
     </ListSheet>
     </template>
 

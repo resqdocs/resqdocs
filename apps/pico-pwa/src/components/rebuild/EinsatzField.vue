@@ -205,7 +205,7 @@ const selectedOptions = computed(() => selectedSet.value.filter((v) => optionSet
 const selectedOptionSet = computed(() => new Set(selectedOptions.value))
 // Checkbox antippen (nur im ✓-Modus). Pflicht-Multi darf nicht auf „nicht erhoben" (excluded) fallen ->
 // leeres Abwaehlen zurueck auf die Standard-Menge (sonst Sackgasse, da bei required kein −-Toggle).
-function toggleMulti(opt: string): void {
+function toggleMulti(opt: string, e?: Event): void {
   const next = multiFill(props.node, toggleMultiOption(selectedSet.value, opt, props.node))
   emptiedByUncheck.value = next.state === 'excluded' && !props.node.required
   ownMultiWrite = true
@@ -214,6 +214,10 @@ function toggleMulti(opt: string): void {
   } finally {
     ownMultiWrite = false
   }
+  // Das Kästchen zeigt, was wirklich gilt: Bleibt die Auswahl gleich (Pflichtfeld, einzige Standard-Option abgehakt),
+  // setzt Vue es nicht zurück und es bliebe leer, obwohl die Option gewählt ist.
+  const box = e?.target instanceof HTMLInputElement ? e.target : null
+  if (box) void nextTick(() => (box.isConnected ? (box.checked = selectedOptionSet.value.has(opt)) : 0))
 }
 // Letzte Option ABGEHAKT: die Daten stehen wie bisher auf „nicht erhoben" (leere Auswahl, Ausgabe
 // und gespeicherte Faelle unveraendert), aber die Liste bleibt OFFEN. Sonst haengt es an der Reihenfolge:
@@ -282,7 +286,7 @@ function onMultiTriState(next: 'confirmed' | 'custom' | 'excluded'): void {
       <div v-if="showMultiOptions" class="pl-9">
         <div v-if="!useDropdown" role="group" :aria-label="label" class="flex flex-col gap-1">
           <label v-for="opt in options" :key="opt" class="flex cursor-pointer items-center gap-2 text-sm">
-            <input type="checkbox" class="checkbox checkbox-sm shrink-0" :checked="selectedOptionSet.has(opt)" @change="toggleMulti(opt)" />
+            <input type="checkbox" class="checkbox checkbox-sm shrink-0" :checked="selectedOptionSet.has(opt)" @change="toggleMulti(opt, $event)" />
             <span>{{ opt }}</span>
           </label>
         </div>
@@ -305,7 +309,7 @@ function onMultiTriState(next: 'confirmed' | 'custom' | 'excluded'): void {
           <ul class="menu dropdown-content z-10 mt-1 max-h-64 w-full flex-nowrap overflow-y-auto rounded-box border border-base-300 bg-base-100 p-2 shadow">
             <li v-for="opt in options" :key="opt">
               <label class="flex cursor-pointer items-center gap-2">
-                <input type="checkbox" class="checkbox checkbox-sm shrink-0" :checked="selectedOptionSet.has(opt)" @change="toggleMulti(opt)" />
+                <input type="checkbox" class="checkbox checkbox-sm shrink-0" :checked="selectedOptionSet.has(opt)" @change="toggleMulti(opt, $event)" />
                 <span>{{ opt }}</span>
               </label>
             </li>

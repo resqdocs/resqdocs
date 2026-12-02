@@ -62,7 +62,7 @@ function apply(): void {
 
 <template>
   <Teleport to="body">
-    <div class="modal modal-open modal-bottom sm:modal-middle" role="dialog" aria-modal="true" aria-label="LAMS berechnen">
+    <div class="modal modal-open modal-bottom sm:modal-middle" role="dialog" aria-modal="true" :data-swipe-locked="unchanged() ? undefined : ''" aria-label="LAMS berechnen">
       <div class="modal-box flex max-h-[90vh] flex-col space-y-3 overflow-y-auto pb-[calc(1rem+env(safe-area-inset-bottom))]">
         <h3 class="text-base font-semibold">LAMS berechnen</h3>
 

@@ -72,6 +72,14 @@ function onHapticsLevel(): void {
           <option value="resqdocs">ResQDocs</option>
         </select>
       </fieldset>
+      <!-- Lange Auswahllisten im Einsatz (z. B. Einsatzstichwort): Suchfeld unten über der Tastatur oder oben. -->
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">Suche in langen Auswahllisten</legend>
+        <select v-model="settings.optionSearchPosition" class="select select-sm w-full min-h-11" data-option-search-position @change="saveSettings()">
+          <option value="bottom">Unten, über der Tastatur</option>
+          <option value="top">Oben, unter dem Titel</option>
+        </select>
+      </fieldset>
       <fieldset class="fieldset">
         <legend class="fieldset-legend">Erscheinung</legend>
         <select v-model="settings.theme" class="select select-sm w-full min-h-11" @change="saveSettings()">
