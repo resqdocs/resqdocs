@@ -5,6 +5,6 @@
 import { ref } from 'vue'
 
 /** Kennungen der Tabs in App.vue. Der Tab Vorlagen heißt intern weiter 'protokolle'. */
-export type AppTab = 'einsatz' | 'protokolle' | 'bausteine' | 'einstellungen'
+export type AppTab = 'einsatz' | 'protokolle' | 'einstellungen'
 
 export const activeTab = ref<AppTab>('einsatz')

@@ -15,6 +15,12 @@ import ee.forgr.capacitor.social.login.ModifiedMainActivityForSocialLoginPlugin;
 public class MainActivity extends BridgeActivity implements ModifiedMainActivityForSocialLoginPlugin {
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // Fehler melden: Absturz-Notiz so früh wie möglich (schreibt nur bei eingeschaltetem Fehlerprotokoll).
+        // Abgesichert: Ein Fehler im Diagnose-Teil darf den App-Start nie verhindern (Build 44).
+        try {
+            app.resqdocs.DiagnosticsPlugin.installCrashHandler(this);
+        } catch (Throwable ignored) {
+        }
         // Nativer Code-Scanner (CameraX + ZXing-C++, GMS-frei) — VOR super.onCreate registrieren.
         registerPlugin(app.resqdocs.scanner.ScannerPlugin.class);
         // Bildschirm anlassen, solange die Bridge tippt und die App den Fortschritt zeigt.
@@ -23,6 +29,8 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
         registerPlugin(app.resqdocs.BridgeWifiPlugin.class);
         // Farbe hinter den Systemleisten passend zum Thema der App.
         registerPlugin(app.resqdocs.AppChromePlugin.class);
+        // Fehler melden: Geräteangaben und Absturz-Spuren für den Bericht, Neuaufbau nach Ende der WebView-Darstellung.
+        registerPlugin(app.resqdocs.DiagnosticsPlugin.class);
         // Ein angetippter Link gehoert zu genau EINEM Start. Stellt Android die Activity spaeter wieder her
         // (Prozess beendet, Start aus „Letzte Apps"), haengt derselbe VIEW-Intent noch daran und wuerde
         // erneut zum Import angeboten. In diesen Faellen die Daten vom Intent nehmen, bevor Capacitor ihn liest.

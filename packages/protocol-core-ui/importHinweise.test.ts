@@ -28,15 +28,15 @@ test('App, KI-Seite und KI-Doku nennen den echten Importweg', () => {
 
 test('Auswahl beim Import: ein Eintrag steht in der Einzahl', () => {
   const t = read('components/ImportPickList.vue')
-  assert.match(t, /vorlage: \{ eins: 'Vorlage'/)
-  assert.match(t, /abschnitt: \{ eins: 'gespeicherter Abschnitt'/)
-  assert.match(t, /textbaustein: \{ eins: 'Textbaustein'/)
+  assert.match(t, /vorlage: \{ eins: 'Protokollvorlage'/)
+  assert.match(t, /abschnitt: \{ eins: 'Protokollbaustein'/)
+  assert.match(t, /textbaustein: \{ eins: 'Textvorlage'/)
   assert.match(t, /items\.length === 1 \? `1 \$\{w\.eins\} enthalten\.`/)
 })
 
 test('Sicherung teilen: der Text nennt alles, was die Datei enthält', () => {
   const t = read('../../apps/pico-pwa/src/components/settings/ShareConfirmBox.vue').replace(/\s+/g, ' ')
-  assert.match(t, /nur Vorlagen, gespeicherte Abschnitte, Textbausteine und die PZN-Datenbank — keine Patientendaten/)
+  assert.match(t, /nur Protokollvorlagen, Protokollbausteine, Textvorlagen und die PZN-Datenbank — keine Patientendaten/)
   // Gegenprobe: die Sicherung enthält tatsächlich diese vier Teile.
   assert.match(read('../../apps/pico-pwa/src/backup/backupService.ts'), /const \[protocols, blocks, snippets, pzn\]/)
 })

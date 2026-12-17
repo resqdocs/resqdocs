@@ -6,7 +6,7 @@
  * Umschalter (small-screen-first): Ausfuellen <-> Vorschau (Protokolltext); ab lg beides
  * nebeneinander, Vorschau klebt. Die Vorschau nutzt denselben reinen Renderer wie die Ausgabe.
  */
-import { ref, computed, onMounted, onUnmounted, nextTick, provide, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, onUnmounted, nextTick, provide, watch } from 'vue'
 import TabRef from '@resqdocs/protocol-core-ui/components/TabRef.vue'
 import InfoTip from '@resqdocs/protocol-core-ui/components/InfoTip.vue'
 import { INFO } from '@resqdocs/protocol-core-ui/terms'
@@ -22,10 +22,15 @@ import { useCaseValues } from '@resqdocs/protocol-core-ui/useCaseValues'
 import { useDependencySync, useDependencyHidden } from '@resqdocs/protocol-core-ui/useDependencies'
 import { hasManualInput, manualValues } from '@resqdocs/protocol-core/dependencies'
 import { usePicoApi } from '@/composables/usePicoApi'
+import { BridgePairingError } from '@/pico/picoClient'
+import { useBridgePairing } from '@/pico/useBridgePairing'
+import { BRIDGE_PAIRING_TEXT, BRIDGE_SEND_TEXT } from '@resqdocs/protocol-core-ui/terms'
+import { presenceSendable } from '@/pico/ble/bleReachability'
+import TermText from '@/components/TermText.vue'
 import { useTypingProgress } from '@/pico/useTypingProgress'
 import { countChars } from '@/pico/typingProgress'
 import { useBridgeConnection } from '@/pico/useBridgeConnection'
-import { openBridgeConnect } from '@/composables/useBridgePage'
+import { bridgeGuestPaired, openBridgeConnect } from '@/composables/useBridgePage'
 import { requestButtonText } from '@/pico/buttonTextEntry'
 import { bridgeOs, isThisDevice } from '@/pico/targetDevice'
 import { copyToClipboard } from '@/utils/fileTransfer'
@@ -43,6 +48,7 @@ import UntypeableHint from '@resqdocs/protocol-core-ui/components/UntypeableHint
 import { typingMarker } from '@resqdocs/protocol-core-ui/untypeableNotice'
 import { installEmojiFreeInput } from '@resqdocs/protocol-core-ui/emojiFreeInput'
 import { activeTab } from '@/composables/useActiveTab'
+import { scrollTabToTop, tabScrollerOf } from '@/shell/tabScroll'
 import { templateRootKey } from '@resqdocs/protocol-core-ui/injection'
 import { entscheideUeberEntwurf } from '@/composables/caseDraftGuard'
 
@@ -178,7 +184,45 @@ function confirmReset(): void {
   collapsed.value = true // Vorlagen-Auswahl wieder einklappen (wie beim manuellen Wechsel)
   resetKey.value += 1
   showConfirm.value = false
+  // Der neue Einsatz beginnt oben, egal ob oben oder unten gelöscht wurde (UX-Review 2026-11-18: sonst blieb die
+  // Ansicht nach dem Löschen unten stehen). Ohne Gleiten: der Inhalt darüber ist gerade neu aufgebaut.
+  scrollTabToTop('einsatz', false)
 }
+
+// „Einsatz löschen“ steht zusätzlich oben in der klebenden Leiste (Maintainer 2026-12-11, Variante B). Sobald der
+// untere Knopf ganz im Bild ist, tritt der obere zurück: unsichtbar, aber mit seinem Platz (invisible =
+// visibility: hidden, nicht antippbar, nicht fokussierbar, für Screenreader weg), damit der Umschalter nicht
+// springt. Gemessen im Scrollbereich des Tabs (Tab-Leiste und Tastatur liegen außerhalb; die App verkleinert das
+// Layout mit der Tastatur), abzüglich der klebenden Leiste oben, die den unteren Knopf sonst verdecken könnte.
+const topBar = ref<HTMLElement | null>(null)
+const bottomDelete = ref<HTMLElement | null>(null)
+const bottomDeleteInView = ref(false)
+let bottomDeleteObserver: IntersectionObserver | null = null
+function stopBottomDeleteObserver(): void {
+  bottomDeleteObserver?.disconnect()
+  bottomDeleteObserver = null
+}
+// Neu angelegt, wenn der untere Knopf erscheint oder der Tab wieder sichtbar wird: Startet die App in einem anderen
+// Tab, ist die Leiste noch ausgeblendet (Höhe 0) und der Abzug für sie stimmte sonst nicht.
+watch(
+  [bottomDelete, activeTab],
+  ([el, tab]) => {
+    stopBottomDeleteObserver()
+    bottomDeleteInView.value = false
+    if (!el || tab !== 'einsatz' || typeof IntersectionObserver === 'undefined') return
+    const barHeight = Math.ceil(topBar.value?.getBoundingClientRect().height ?? 0)
+    bottomDeleteObserver = new IntersectionObserver(
+      (entries) => {
+        const e = entries[entries.length - 1]
+        bottomDeleteInView.value = !!e && e.isIntersecting && e.intersectionRatio >= 0.9
+      },
+      { root: tabScrollerOf(el), rootMargin: `-${barHeight}px 0px 0px 0px`, threshold: [0, 0.9] },
+    )
+    bottomDeleteObserver.observe(el)
+  },
+  { flush: 'post' },
+)
+onBeforeUnmount(stopBottomDeleteObserver)
 
 // An Gerät senden (Uebertragung) - Ziel-OS aus den Einstellungen (defaultOs), Bridge via usePicoApi.
 // GETRENNT vom Abschluss: bei Fehler erneut triggerbar, loescht NICHTS.
@@ -196,7 +240,22 @@ const thisDevice = computed(() => isThisDevice(storage.settings.defaultOs))
 // Felder, die sich mit data-emoji-free dazu bekennen (Text für den Knopf an der Bridge).
 let stopEmojiFilter: (() => void) | null = null
 // Geteilter Bridge-Status (Singleton, derselbe wie im Header). Senden nur bei reachable === true.
-const { reachable, check, markReachable } = useBridgeConnection()
+const { reachable: linkReachable, presence, check, markReachable, prepareSend } = useBridgeConnection()
+const isBle = computed(() => storage.settings.bridgeTransport === 'ble')
+// Bluetooth (Maintainer 2026-12-08, pico/ble/bleReachability.ts): Hier heißt „erreichbar“, ob Senden ohne das
+// Verbinden-Fenster geht: bei verbunden und „Bridge bereit“ (Senden verbindet kurz). „Bridge nicht gefunden“ und
+// ohne bekannte Bridge zeigt der Einsatz wie im WLAN „Mit ResQDocs-Bridge verbinden“ und dasselbe Fenster, das dort
+// sofort sucht (Maintainer 2026-12-08: „Mit ResQDocs-Bridge verbinden soll grundsätzlich gleich sein“).
+// Über WLAN wie bisher.
+const bleNotFound = computed(() => isBle.value && presence.value === 'notFound')
+const bleReady = computed(() => isBle.value && presence.value === 'ready')
+const reachable = computed<boolean | null>(() => {
+  if (!isBle.value) return linkReachable.value
+  if (presence.value === 'unknown') return null
+  return presenceSendable(presence.value)
+})
+// Sichtbare Stufe beim Senden: erst „Verbinde mit Bridge …“ (nur über Bluetooth ohne stehende Leitung), dann „Sende …“.
+const sendStage = ref<'connecting' | 'sending'>('sending')
 onMounted(() => {
   stopEmojiFilter = installEmojiFreeInput(document, (el) => activeTab.value === 'einsatz' || !!el.closest?.('[data-emoji-free]'))
   if (!thisDevice.value) void check()
@@ -234,15 +293,55 @@ onMounted(() => {
   })
 })
 const sending = ref(false)
-const sendMsg = ref<{ kind: 'ok' | 'err'; text: string } | null>(null)
+// kind 'info': Hinweis, kein Fehler (z. B. „Die Bridge tippt noch.“), im Stil der Zustandszeile darunter („Bridge bereit.“).
+const sendMsg = ref<{ kind: 'ok' | 'info' | 'err'; text: string; bleAbsent?: boolean } | null>(null)
+// „Bridge nicht gefunden“ aus dem Senden gilt nur, bis die Bridge wieder gesehen wird (eingesteckt): dann nicht mehr
+// stehen lassen, sonst widerspräche sie „Bridge bereit“.
+watch(presence, (p) => {
+  if (sendMsg.value?.bleAbsent && presenceSendable(p)) sendMsg.value = null
+})
+// Kopplung mit „Meine Bridge“ läuft bald ab (30 Tage vorher): kurzer Hinweis unter dem Senden, blockiert nichts.
+const bridgePairing = useBridgePairing()
+void bridgePairing.refresh()
+const pairingSoon = computed(() => {
+  const h = bridgePairing.adminHealth.value
+  return h?.state === 'soon' ? BRIDGE_PAIRING_TEXT.expiresSoon(h.daysLeft) : null
+})
 // Fortschritt des Tippens (Balken ueber der Tab-Leiste). Solange die Bridge nachweislich noch tippt
 // oder angehalten ist, bleibt Senden gesperrt - ein zweiter Auftrag wuerde hinten angehaengt.
 const typing = useTypingProgress()
 async function senden(): Promise<void> {
+  if (sending.value) return // Doppeltipp (hier oder im Verbinden-Fenster): nie zweimal senden
   sending.value = true
   sendMsg.value = null
+  sendStage.value = 'sending'
   try {
     const sent = text.value
+    // Bluetooth: erst sehen, ob die Bridge da ist (bis zu 2 s lauschen, verbinden, kurz prüfen; pico/ble/bleSend.ts).
+    // Nicht gefunden (z. B. „bereit“, inzwischen abgezogen; Maintainer 2026-12-08): gleich das Verbinden-Fenster, das
+    // sofort weitersucht und nach dem Fund dort senden lässt; der Protokolltext bleibt. Die Suche hier ist vorbei,
+    // bevor das Fenster sucht (scanGate, nie zwei zugleich). Ohne bekannte Bridge ebenso das Fenster.
+    const ready = await prepareSend(() => { sendStage.value = 'connecting' })
+    if (!ready.ok) {
+      if (ready.reason === 'noBridge' || ready.reason === 'notFound') {
+        openBridgeConnect(senden)
+        return
+      }
+      sendMsg.value = {
+        kind: 'err',
+        text: ready.reason === 'off' ? BRIDGE_PAIRING_TEXT.bleSearchOff : BRIDGE_PAIRING_TEXT.bleSearchPermission,
+        bleAbsent: true,
+      }
+      return
+    }
+    // Voriger Auftrag nicht fertig gemeldet (z. B. Verbindung beim Tippen verloren) und die Bridge tippt ihn noch:
+    // nicht hinten anhängen (Text doppelt), sondern den Fortschritt wieder zeigen. Gilt auch für „An Zielgerät
+    // senden“ im Verbinden-Fenster (ruft dieses senden).
+    if (await typing.resumeIfStillTyping()) {
+      sendMsg.value = { kind: 'info', text: BRIDGE_SEND_TEXT.stillTyping }
+      return
+    }
+    sendStage.value = 'sending'
     await pico.typeText(sent, bridgeOs(storage.settings.defaultOs), storage.settings.typingDelayMs)
     markReachable(true) // erfolgreicher Kontakt -> Status frisch halten
     typing.start({ total: countChars(sent), delayMs: storage.settings.typingDelayMs })
@@ -252,10 +351,25 @@ async function senden(): Promise<void> {
     window.setTimeout(() => {
       if (sendMsg.value?.kind === 'ok') sendMsg.value = null
     }, 5000)
-  } catch {
+  } catch (e) {
     void check(true) // Bridge-Status auffrischen (ggf. weg -> Button sperrt)
-    // Technischer Fehler bleibt sichtbar/persistent (nicht auto-ausblenden).
-    sendMsg.value = { kind: 'err', text: 'Senden fehlgeschlagen — bitte erneut versuchen.' }
+    // Technischer Fehler bleibt sichtbar/persistent (nicht auto-ausblenden). Fehlt die Kopplung oder ist sie
+    // abgelaufen, sagt die Meldung, wie es weitergeht; der Protokolltext bleibt, Senden geht nach dem Koppeln.
+    // Bluetooth: alles geschrieben, aber keine Antwort, auch nicht auf Nachfrage (BleUncertainError): Vielleicht hat
+    // die Bridge schon getippt. Dann nicht „erneut versuchen“ sagen, sondern erst am Zielgerät nachsehen lassen.
+    const uncertain = (e as { uncertain?: boolean } | null)?.uncertain === true
+    // Die Bridge kennt dieses Handy nicht (oder der Gast-Schlüssel ist abgelaufen): gleich „Für diese Schicht
+    // koppeln“ im Verbinden-Fenster, das danach selbst sendet (Maintainer 2026-12-08). Direkt nach einer Kopplung
+    // dort nicht noch einmal (dann steht die Meldung hier).
+    if (e instanceof BridgePairingError && Date.now() - bridgeGuestPaired.at > 15_000) {
+      openBridgeConnect(senden, { pairing: e.kind })
+      return
+    }
+    sendMsg.value = {
+      kind: 'err',
+      text: e instanceof BridgePairingError ? e.rich : uncertain ? (e as Error).message : 'Senden fehlgeschlagen — bitte erneut versuchen.',
+    }
+    if (e instanceof BridgePairingError) void bridgePairing.refresh()
   } finally {
     sending.value = false
   }
@@ -280,7 +394,7 @@ async function kopieren(): Promise<void> {
 }
 
 // --- Slice 4: Vorlagen-Auswahl im Einsatz (ein Protokoll pro Einsatz) ---
-const collapsed = ref(true) // eingeklappt-Default: aktive Vorlage immer sichtbar
+const collapsed = ref(true) // eingeklappt-Default: aktive Protokollvorlage immer sichtbar
 const titleOf = (p?: { title?: string; id: string }): string => (p ? templateLabel(p) : '')
 const activeTitle = computed(() => titleOf(protocols.value.find((p) => p.id === einsatzActiveId.value)))
 
@@ -360,7 +474,7 @@ function confirmSwitch(): void {
   pendingId.value = null
 }
 function cancelSwitch(): void {
-  pendingId.value = null // Auswahl bleibt auf der aktiven Vorlage (Markierung folgt einsatzActiveId)
+  pendingId.value = null // Auswahl bleibt auf der aktiven Protokollvorlage (Markierung folgt einsatzActiveId)
 }
 /** Stern einer Vorlage: diese als Standard-Vorlage festlegen; ein Tipp auf den Stern der Standard-Vorlage hebt es auf. */
 function setDefault(id: string): void {
@@ -418,13 +532,24 @@ onUnmounted(() => {
 
     <p v-if="draftNotice" class="rounded-lg bg-info/10 px-3 py-2 text-center text-xs text-info" role="status" aria-live="polite">{{ draftNotice }}</p>
 
-    <!-- Umschalter: oben zentriert + sticky am oberen Rand des Tab-Bereichs (die Kopfzeile liegt außerhalb),
-         damit man jederzeit in die Vorschau springen kann. Nur < lg (ab lg beide Spalten). -->
-    <div class="sticky top-0 z-[5] flex justify-center bg-base-200/95 py-2 backdrop-blur-sm lg:hidden">
-      <div class="join">
-        <button class="btn btn-sm join-item" :class="view === 'ausfuellen' ? 'btn-primary' : ''" @click="view = 'ausfuellen'">Ausfüllen</button>
-        <button class="btn btn-sm join-item" :class="view === 'vorschau' ? 'btn-primary' : ''" @click="view = 'vorschau'">Vorschau</button>
+    <!-- Umschalter: sticky am oberen Rand des Tab-Bereichs (die Kopfzeile liegt außerhalb), damit man jederzeit
+         in die Vorschau springen kann. Rechts daneben „Einsatz löschen“ (gleiche Rückfrage wie unten). Der Umschalter
+         steht IMMER links, auch ohne den Knopf: so springt er nie zwischen Mitte und Rand. Der Knopf tritt zurück,
+         sobald der untere ganz im Bild ist (invisible, Platz bleibt). Ab lg gibt es keinen Umschalter (beide
+         Spalten); dann bleibt die Zeile nur für den Knopf, ohne zu kleben (die Vorschau-Spalte klebt selbst). -->
+    <div class="sticky top-0 z-[5] flex items-center justify-between gap-2 bg-base-200/95 py-2 backdrop-blur-sm lg:static lg:justify-end" :class="{ 'lg:hidden': !root.children.length }" ref="topBar">
+      <div class="join shrink-0 lg:hidden">
+        <button class="btn btn-sm join-item px-2! text-[13px]!" :class="view === 'ausfuellen' ? 'btn-primary' : ''" @click="view = 'ausfuellen'">Ausfüllen</button>
+        <button class="btn btn-sm join-item px-2! text-[13px]!" :class="view === 'vorschau' ? 'btn-primary' : ''" @click="view = 'vorschau'">Vorschau</button>
       </div>
+      <button
+        v-if="root.children.length"
+        type="button"
+        class="btn btn-ghost btn-sm shrink-0 px-2! text-error"
+        :class="{ invisible: bottomDeleteInView }"
+        data-einsatz-loeschen-oben
+        @click="showConfirm = true"
+      >Einsatz löschen</button>
     </div>
 
     <!-- Wide-Screens: asymmetrischer Split — Ausfuell-Formular bleibt lesbar (~34rem), die Vorschau
@@ -437,16 +562,16 @@ onUnmounted(() => {
           <div v-if="protocols.length > 1" class="rounded-lg border border-base-300 bg-base-100 p-2">
             <button type="button" class="flex min-h-11 w-full items-center gap-2 px-1 text-left text-sm" :aria-expanded="!collapsed" @click="collapsed = !collapsed">
               <span aria-hidden="true">{{ collapsed ? '▸' : '▾' }}</span>
-              <span class="text-base-content/75">Vorlage:</span>
+              <span class="text-base-content/75">Protokollvorlage:</span>
               <span class="truncate font-semibold">{{ activeTitle }}</span>
             </button>
             <template v-if="!collapsed">
               <!-- Zurueckhaltend gestaltet: Sterne ohne Hintergrund, leer und blass, nur der gesetzte ist gefuellt und
                    farbig. Kein zusaetzliches Schild - der gefuellte Stern samt Erklaerzeile genuegt.
-                   Je Zeile: links die Vorlage waehlen, rechts der Stern fuer die Standard-Vorlage. Der Stern steht
-                   an JEDER Vorlage und schaltet genau diese um - frueher gab es darunter einen einzelnen
-                   Textknopf, bei dem nicht zu sehen war, auf welche Vorlage er wirkt. -->
-              <ul class="mt-1 flex flex-col gap-1" aria-label="Vorlage wählen">
+                   Je Zeile: links die Protokollvorlage waehlen, rechts der Stern fuer die Standard-Protokollvorlage. Der Stern steht
+                   an JEDER Protokollvorlage und schaltet genau diese um - frueher gab es darunter einen einzelnen
+                   Textknopf, bei dem nicht zu sehen war, auf welche Protokollvorlage er wirkt. -->
+              <ul class="mt-1 flex flex-col gap-1" aria-label="Protokollvorlage wählen">
                 <li v-for="p in protocols" :key="p.id" class="flex items-center gap-1">
                   <button type="button" :aria-current="p.id === einsatzActiveId ? 'true' : undefined" class="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-lg px-3 text-left text-sm" :class="p.id === einsatzActiveId ? 'bg-primary/10 font-semibold text-primary' : 'hover:bg-base-200'" @click="choose(p.id)">
                     <span v-if="p.id === einsatzActiveId" class="shrink-0" aria-hidden="true">✓</span>
@@ -457,8 +582,8 @@ onUnmounted(() => {
                     class="btn btn-ghost h-12 min-h-12 w-12 shrink-0 rounded-lg px-0"
                     :class="p.id === storage.settings.defaultProtocolId ? 'text-primary' : 'text-base-content/75'"
                     :aria-pressed="p.id === storage.settings.defaultProtocolId"
-                    :aria-label="p.id === storage.settings.defaultProtocolId ? `${titleOf(p)} ist die Standard-Vorlage. Antippen hebt das auf.` : `${titleOf(p)} als Standard-Vorlage festlegen`"
-                    :title="p.id === storage.settings.defaultProtocolId ? 'Standard-Vorlage (antippen hebt auf)' : 'Als Standard-Vorlage festlegen'"
+                    :aria-label="p.id === storage.settings.defaultProtocolId ? `${titleOf(p)} ist die Standard-Protokollvorlage. Antippen hebt das auf.` : `${titleOf(p)} als Standard-Protokollvorlage festlegen`"
+                    :title="p.id === storage.settings.defaultProtocolId ? 'Standard-Protokollvorlage (antippen hebt auf)' : 'Als Standard-Protokollvorlage festlegen'"
                     @click="setDefault(p.id)"
                   >
                     <svg class="size-6" viewBox="0 0 24 24" :fill="p.id === storage.settings.defaultProtocolId ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
@@ -469,7 +594,7 @@ onUnmounted(() => {
               </ul>
               <p class="mt-2 flex items-start gap-1.5 px-1 text-xs text-base-content/75">
                 <svg class="mt-px size-3.5 shrink-0 text-primary" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z" /></svg>
-                <span>Standard-Vorlage: Mit ihr startet jeder neue Einsatz.</span>
+                <span>Standard-Protokollvorlage: Mit ihr startet jeder neue Einsatz.</span>
               </p>
             </template>
           </div>
@@ -536,18 +661,22 @@ onUnmounted(() => {
             type="button"
             class="btn btn-primary w-full"
             data-connect-bridge
-            @click="openBridgeConnect"
+            @click="openBridgeConnect(senden)"
           >
             Mit ResQDocs-Bridge verbinden
           </button>
           <button v-else type="button" class="btn btn-primary w-full" :disabled="sending || reachable !== true || typing.busy.value" @click="senden">
             <span v-if="sending" class="loading loading-spinner loading-sm"></span>
-            {{ sending ? 'Sende …' : typing.busy.value ? 'Bridge tippt noch …' : 'An Zielgerät senden' }}
+            {{ sending ? (sendStage === 'connecting' ? BRIDGE_SEND_TEXT.connecting : 'Sende …') : typing.busy.value ? 'Bridge tippt noch …' : 'An Zielgerät senden' }}
           </button>
           <!-- Zeichen, die die Bridge nicht tippen kann: nur ein Hinweis, Senden bleibt möglich. -->
           <UntypeableHint :text="text" :marker="marker" class="w-full" />
-          <p v-if="sendMsg" class="text-center text-xs" :class="sendMsg.kind === 'ok' ? 'text-success' : 'text-error'" role="status" aria-live="polite">{{ sendMsg.text }}</p>
+          <p v-if="sendMsg" class="text-center text-xs" :class="sendMsg.kind === 'ok' ? 'text-success' : sendMsg.kind === 'info' ? 'text-base-content/75' : 'text-error'" role="status" aria-live="polite"><TermText :text="sendMsg.text" /></p>
+          <!-- Bluetooth: Stand aus dem Lauschen (ohne Verbindung), nicht während des Sendens oder Tippens. -->
+          <p v-else-if="bleNotFound && !sending && !typing.busy.value" class="text-center text-xs text-base-content/75" role="status" aria-live="polite" data-ble-state="notFound">{{ BRIDGE_SEND_TEXT.notFoundAsk }}</p>
           <p v-else-if="reachable === false" class="text-center text-xs text-base-content/75">Bridge nicht verbunden.</p>
+          <p v-else-if="bleReady && !sending && !typing.busy.value" class="text-center text-xs text-base-content/75" role="status" aria-live="polite" data-ble-state="ready">{{ BRIDGE_SEND_TEXT.ready }}.</p>
+          <p v-if="pairingSoon && !thisDevice" class="text-center text-xs text-base-content/75" data-bridge-pair-soon><TermText :text="pairingSoon" /></p>
           <!-- Den Protokolltext als festen Text fuer den Knopf an der Bridge ablegen (Geruest mit den Werten,
                die immer gleich sind). Oeffnet das Textfeld; gespeichert wird erst dort, mit gedruecktem Knopf. -->
           <!-- Gleiches Stick-Icon wie in der Kopfleiste: so erklaert sich die kurze Beschriftung. -->
@@ -570,7 +699,7 @@ onUnmounted(() => {
 
         <div class="divider my-1 w-full"></div>
 
-        <button type="button" class="btn btn-ghost btn-sm text-error" data-einsatz-loeschen @click="showConfirm = true">Einsatz löschen</button>
+        <button ref="bottomDelete" type="button" class="btn btn-ghost btn-sm text-error" data-einsatz-loeschen @click="showConfirm = true">Einsatz löschen</button>
         <p class="text-center text-xs text-base-content/75">Löscht alle Eingaben dieses Einsatzes. Deine Vorlagen bleiben.</p>
       </div>
     </div>
@@ -581,11 +710,11 @@ onUnmounted(() => {
         <h3 class="text-base font-semibold">Einsatz löschen?</h3>
         <p class="py-3 text-sm">
           Alle Eingaben dieses Einsatzes werden <strong>endgültig gelöscht</strong>. Deine Vorlagen bleiben.<template v-if="resetsToDefault">
-          Danach ist wieder die Standard-Vorlage gewählt.</template> Das lässt sich nicht rückgängig machen.
+          Danach ist wieder die Standard-Protokollvorlage gewählt.</template> Das lässt sich nicht rückgängig machen.
         </p>
-        <div class="modal-action">
-          <button type="button" class="btn btn-ghost btn-sm" @click="showConfirm = false">Abbrechen</button>
-          <button type="button" class="btn btn-error btn-sm" @click="confirmReset">Endgültig löschen</button>
+        <div class="modal-action grid grid-cols-1 gap-2 min-[400px]:flex">
+          <button type="button" class="btn btn-ghost min-h-11" @click="showConfirm = false">Abbrechen</button>
+          <button type="button" class="btn btn-error min-h-11" @click="confirmReset">Endgültig löschen</button>
         </div>
       </div>
       <button type="button" class="modal-backdrop" aria-label="Abbrechen" @click="showConfirm = false"></button>
@@ -594,13 +723,14 @@ onUnmounted(() => {
     <!-- Slice 4: Wechsel-Confirm (nur wenn bereits Eingaben erfasst sind) -->
     <div class="modal" :class="{ 'modal-open': pendingId !== null }" role="dialog" aria-modal="true">
       <div class="modal-box">
-        <h3 class="text-base font-semibold">Vorlage wechseln?</h3>
+        <h3 class="text-base font-semibold">Protokollvorlage wechseln?</h3>
         <p class="py-3 text-sm">
           Beim Wechsel zu <strong>{{ pendingTitle }}</strong> werden die bereits erfassten Eingaben dieses Einsatzes <strong>nicht gespeichert</strong> und verworfen.
         </p>
-        <div class="modal-action">
-          <button type="button" class="btn btn-ghost btn-sm" @click="cancelSwitch">Weiter bearbeiten</button>
-          <button type="button" class="btn btn-error btn-sm" @click="confirmSwitch">Eingaben verwerfen</button>
+        <!-- Unter 400 px untereinander, der sichere Weg oben; Knöpfe 44 px hoch (Prüfung kleine Bildschirme, Build 53). -->
+        <div class="modal-action grid grid-cols-1 gap-2 min-[400px]:flex">
+          <button type="button" class="btn btn-ghost min-h-11" @click="cancelSwitch">Weiter bearbeiten</button>
+          <button type="button" class="btn btn-error min-h-11" @click="confirmSwitch">Eingaben verwerfen</button>
         </div>
       </div>
       <button type="button" class="modal-backdrop" aria-label="Weiter bearbeiten" @click="cancelSwitch"></button>

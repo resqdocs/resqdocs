@@ -3,18 +3,18 @@
  * Optionen einer Auswahl bearbeiten - gemeinsam für App und Online-Editor.
  *
  * Man ändert eine Kopie (Arbeitsliste, optionDraft.ts); erst „Übernehmen“/„Fertig“ schreibt sie ins Feld, in
- * EINEM Schritt (ein Rückgängig holt alles zurück). Umbenennen zieht Standard, „allein“ und Verweise anderer
+ * EINEM Schritt (ein Rückgängig holt alles zurück). Umbenennen zieht Standard, „allein“, „immer vorn“ und Verweise anderer
  * Elemente mit; verliert eine Regel eine Option, fragt das Fenster vorher nach.
  *
  * Zwei Darstellungen derselben Arbeitsliste:
- *   - breit (Browser, Tablet): Tabelle mit Option, Standard, Allein. Enter legt die nächste Zeile an, mehrere
+ *   - breit (Browser, Tablet): Tabelle mit Option, Standard, Allein, Immer vorn. Enter legt die nächste Zeile an, mehrere
  *     eingefügte Zeilen werden zu mehreren Optionen, Rücktaste in einer leeren Zeile entfernt sie.
- *   - schmal (Handy): ganzer Bildschirm. Liste mit Marken „Standard“/„allein“; Antippen oder ＋ öffnet das
+ *   - schmal (Handy): ganzer Bildschirm. Liste mit Marken „Standard“/„allein“/„immer vorn“; Antippen oder ＋ öffnet das
  *     Eintrag-Feld. ✕ verwirft (mit Rückfrage), „Fertig“ übernimmt. Mehrere löschen über „Mehr …“.
  * Sortieren in beiden: am Griff ziehen oder mit den Pfeiltasten auf dem Griff.
  * Quellen (Vollbild-Dialog, Listen statt Spalten am Handy, kein verstecktes Wischen): docs/sources.md.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import type { Container, Field } from '@resqdocs/protocol-core/model'
 import {
   addEmptyRow,
@@ -30,12 +30,16 @@ import {
   removeRows,
   setDefaultEmpty,
   setDefaultRow,
+  setClickOrder,
   setExclusive,
+  setPinned,
   setRowText,
   type AffectedRef,
   type OptionDraft,
   type OptionRow,
 } from '@resqdocs/protocol-core/optionDraft'
+import InfoTip from './InfoTip.vue'
+import { INFO } from '../terms.ts'
 
 const props = defineProps<{ field: Field; root: Container }>()
 const emit = defineEmits<{ close: []; apply: [draft: OptionDraft] }>()
@@ -53,7 +57,7 @@ const onMedia = (e: MediaQueryListEvent): void => {
 }
 
 const multiple = computed(() => props.field.multiple === true)
-const showDefault = computed(() => !(multiple.value && draft.value.defaultEmpty))
+const showDefault = computed(() => !draft.value.defaultEmpty)
 const defaultKey = computed(() => effectiveDefaultKey(draft.value))
 const problems = computed(() => draftProblems(draft.value))
 const filledCount = computed(() => draft.value.rows.filter((r) => r.text.trim()).length)
@@ -282,13 +286,15 @@ function moveBy(key: string, delta: number): void {
 }
 
 // --- Handy: Eintrag-Feld, Auswahlmodus, Menü -------------------------------------------------------------
-const entry = ref<{ key: string | null; text: string; isDefault: boolean; exclusive: boolean; exclusiveBefore: boolean; confirmDelete: boolean }>({ key: null, text: '', isDefault: false, exclusive: false, exclusiveBefore: false, confirmDelete: false })
+// Der Schalter „Immer vorn“ im Eintrag hat eine ⓘ vor sich im <label>: ohne `for` bezöge sich das Label auf deren Knopf.
+const pinnedToggleId = useId()
+const entry = ref<{ key: string | null; text: string; isDefault: boolean; exclusive: boolean; exclusiveBefore: boolean; pinned: boolean; pinnedBefore: boolean; confirmDelete: boolean }>({ key: null, text: '', isDefault: false, exclusive: false, exclusiveBefore: false, pinned: false, pinnedBefore: false, confirmDelete: false })
 const entryError = ref('')
 const entryIsEffectiveDefault = computed(() => entry.value.key !== null && entry.value.key === defaultKey.value)
 function openEntry(row: OptionRow | null): void {
   entry.value = row
-    ? { key: row.key, text: row.text, isDefault: row.key === defaultKey.value, exclusive: draft.value.exclusive.includes(row.key), exclusiveBefore: draft.value.exclusive.includes(row.key), confirmDelete: false }
-    : { key: null, text: '', isDefault: false, exclusive: false, exclusiveBefore: false, confirmDelete: false }
+    ? { key: row.key, text: row.text, isDefault: row.key === defaultKey.value, exclusive: draft.value.exclusive.includes(row.key), exclusiveBefore: draft.value.exclusive.includes(row.key), pinned: draft.value.pinned.includes(row.key), pinnedBefore: draft.value.pinned.includes(row.key), confirmDelete: false }
+    : { key: null, text: '', isDefault: false, exclusive: false, exclusiveBefore: false, pinned: false, pinnedBefore: false, confirmDelete: false }
   entryError.value = ''
   status.value = ''
   view.value = 'entry'
@@ -322,6 +328,7 @@ function saveEntry(again = false): void {
   if (entry.value.isDefault && showDefault.value) d = setDefaultRow(d, key) // „Standard weicht“ wandert dabei mit
   // „allein“ nur schreiben, wenn es im Eintrag umgeschaltet wurde - sonst nähme es die mitgewanderte Einstellung weg.
   if (multiple.value && entry.value.exclusive !== entry.value.exclusiveBefore) d = setExclusive(d, key, entry.value.exclusive)
+  if (multiple.value && entry.value.pinned !== entry.value.pinnedBefore) d = setPinned(d, key, entry.value.pinned)
   update(d)
   if (again) openEntry(null)
   else backToList()
@@ -443,7 +450,7 @@ watch(wide, (w) => {
                 <span class="text-base-content/75"> · verliert {{ a.options.map((o) => `„${o}“`).join(', ') }}</span>
               </li>
             </ul>
-            <p class="text-xs text-base-content/75">Nennt eine Bedingung nur entfernte Optionen, bleibt sie stehen und trifft nie mehr zu. Prüfe die Elemente danach unter „Abhängigkeit“.</p>
+            <p class="text-xs text-base-content/75">Nennt eine Bedingung nur entfernte Optionen, bleibt sie stehen und trifft nie mehr zu, auch verneint („ist nicht“). Prüfe die Elemente danach unter „Abhängigkeit“.</p>
           </div>
           <div class="modal-action mt-0 shrink-0 border-t border-base-300 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:pb-3">
             <button type="button" class="btn btn-ghost btn-sm min-h-11" @click="view = 'list'">Zurück</button>
@@ -475,23 +482,31 @@ watch(wide, (w) => {
             <label class="block space-y-1">
               <span class="text-sm text-base-content/75">Text der Option</span>
               <textarea v-model="entry.text" rows="3" class="textarea textarea-bordered w-full resize-none text-base" data-option-entry-text aria-label="Text der Option" @keydown.enter="onEntryEnter" />
-              <span v-if="entry.key !== null" class="block text-xs text-base-content/75">Umbenennen behält Standard, „allein“ und Bedingungen in anderen Elementen.</span>
+              <span v-if="entry.key !== null" class="block text-xs text-base-content/75">Umbenennen behält Standard, „allein“, „immer vorn“ und Bedingungen in anderen Elementen.</span>
             </label>
             <p v-if="entryError" class="text-sm text-error" role="alert">{{ entryError }}</p>
             <div class="rounded-box border border-base-300 bg-base-100 px-4">
               <label v-if="showDefault" class="flex min-h-14 cursor-pointer items-center gap-3 border-b border-base-200 py-2 last:border-b-0">
                 <span class="min-w-0 flex-1">
                   <span class="block">Standard</span>
-                  <span class="block text-xs text-base-content/75">{{ entryIsEffectiveDefault ? (multiple ? 'Ist vorausgewählt. Wähle eine andere Option als Standard oder „Ohne Vorauswahl“.' : 'Ist vorausgewählt. Wähle eine andere Option als Standard, um das zu ändern.') : 'Beim Ausfüllen vorausgewählt' }}</span>
+                  <span class="block text-xs text-base-content/75">{{ entryIsEffectiveDefault ? 'Ist vorausgewählt. Wähle eine andere Option als Standard oder „Ohne Vorauswahl“.' : 'Beim Ausfüllen vorausgewählt' }}</span>
                 </span>
                 <input v-model="entry.isDefault" type="checkbox" class="toggle shrink-0" :disabled="entryIsEffectiveDefault" data-option-entry-default />
               </label>
-              <label v-if="multiple" class="flex min-h-14 cursor-pointer items-center gap-3 py-2">
+              <label v-if="multiple" class="flex min-h-14 cursor-pointer items-center gap-3 border-b border-base-200 py-2 last:border-b-0">
                 <span class="min-w-0 flex-1">
                   <span class="block">Schließt andere aus</span>
                   <span class="block text-xs text-base-content/75">Wählt man sie, fallen die anderen weg</span>
                 </span>
                 <input v-model="entry.exclusive" type="checkbox" class="toggle shrink-0" data-option-entry-exclusive />
+              </label>
+              <label v-if="multiple" :for="pinnedToggleId" class="flex min-h-14 cursor-pointer items-center gap-3 border-b border-base-200 py-2 last:border-b-0">
+                <span class="min-w-0 flex-1">
+                  <span class="block">Immer vorn</span>
+                  <span class="block text-xs text-base-content/75">Steht im Protokolltext vor den anderen</span>
+                </span>
+                <InfoTip :info="INFO.pinnedOptions" />
+                <input :id="pinnedToggleId" v-model="entry.pinned" type="checkbox" class="toggle shrink-0" data-option-entry-pinned />
               </label>
             </div>
             <button v-if="entry.key === null" type="button" class="btn btn-outline btn-block min-h-12" data-options-entry-again @click="saveEntry(true)">Speichern und weitere</button>
@@ -517,10 +532,17 @@ watch(wide, (w) => {
               <h3 class="text-base font-semibold">Optionen bearbeiten · {{ fieldLabel }}</h3>
               <p class="text-xs text-base-content/75">{{ kindLabel }} · {{ countLabel }}</p>
             </div>
-            <label v-if="multiple" class="flex cursor-pointer items-center gap-2 text-sm">
-              <input type="checkbox" class="checkbox checkbox-sm" :checked="draft.defaultEmpty" data-options-default-empty @change="update(setDefaultEmpty(draft, ($event.target as HTMLInputElement).checked))" />
-              Ohne Vorauswahl
-            </label>
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <label class="flex cursor-pointer items-center gap-2 text-sm">
+                <input type="checkbox" class="checkbox checkbox-sm" :checked="draft.defaultEmpty" data-options-default-empty @change="update(setDefaultEmpty(draft, ($event.target as HTMLInputElement).checked))" />
+                Ohne Vorauswahl
+              </label>
+              <label v-if="multiple" class="flex cursor-pointer items-center gap-2 text-sm">
+                <input type="checkbox" class="checkbox checkbox-sm" :checked="draft.clickOrder" data-options-click-order @change="update(setClickOrder(draft, ($event.target as HTMLInputElement).checked))" />
+                Reihenfolge wie angeklickt
+                <InfoTip :info="INFO.selectionOrder" />
+              </label>
+            </div>
           </header>
 
           <div class="min-h-0 flex-1 overflow-y-auto">
@@ -533,6 +555,7 @@ watch(wide, (w) => {
                   <th>Option</th>
                   <th v-if="showDefault" class="w-20 text-center">Standard</th>
                   <th v-if="multiple" class="w-24 whitespace-normal text-center leading-tight">Schließt andere aus</th>
+                  <th v-if="multiple" class="w-24 whitespace-normal text-center leading-tight">Immer vorn <InfoTip :info="INFO.pinnedOptions" /></th>
                   <th class="w-12"><span class="sr-only">Löschen</span></th>
                 </tr>
               </thead>
@@ -588,6 +611,17 @@ watch(wide, (w) => {
                       @change="update(setExclusive(draft, row.key, ($event.target as HTMLInputElement).checked))"
                     />
                   </td>
+                  <td v-if="multiple" class="text-center">
+                    <input
+                      type="checkbox"
+                      class="checkbox checkbox-sm"
+                      :checked="draft.pinned.includes(row.key)"
+                      :disabled="!row.text.trim()"
+                      :aria-label="`„${row.text}“ immer vorn`"
+                      :data-option-pinned="row.key"
+                      @change="update(setPinned(draft, row.key, ($event.target as HTMLInputElement).checked))"
+                    />
+                  </td>
                   <td class="px-1 text-right">
                     <button
                       type="button"
@@ -603,7 +637,7 @@ watch(wide, (w) => {
                 </tr>
                 <tr>
                   <td></td>
-                  <td :colspan="1 + (showDefault ? 1 : 0) + (multiple ? 1 : 0) + 1">
+                  <td :colspan="1 + (showDefault ? 1 : 0) + (multiple ? 2 : 0) + 1">
                     <button type="button" class="btn btn-ghost btn-sm min-h-9 px-2" data-options-add @click="addRowAtEnd">＋ Option</button>
                     <span class="ml-2 text-xs text-base-content/75">Enter legt die nächste Zeile an. Mehrere Zeilen einfügen: jede wird eine Option.</span>
                   </td>
@@ -619,9 +653,10 @@ watch(wide, (w) => {
                   <input v-if="selecting" type="checkbox" class="checkbox shrink-0" :checked="selected.includes(row.key)" :aria-label="`„${row.text}“ auswählen`" :data-option-select="row.key" @change="toggleSelected(row.key, ($event.target as HTMLInputElement).checked)" />
                   <button type="button" class="min-h-12 min-w-0 flex-1 py-2 text-left" :data-option-open="row.key" @click="selecting ? toggleSelected(row.key, !selected.includes(row.key)) : openEntry(row)">
                     <span class="block [overflow-wrap:anywhere]" :class="{ 'text-error': problems.duplicateKeys.includes(row.key), 'text-base-content/75 italic': !row.text.trim() }">{{ row.text.trim() || 'leer' }}</span>
-                    <span v-if="(showDefault && defaultKey === row.key) || (multiple && draft.exclusive.includes(row.key))" class="mt-1 flex flex-wrap gap-1">
+                    <span v-if="(showDefault && defaultKey === row.key) || (multiple && (draft.exclusive.includes(row.key) || draft.pinned.includes(row.key)))" class="mt-1 flex flex-wrap gap-1">
                       <span v-if="showDefault && defaultKey === row.key" class="badge badge-outline badge-sm">Standard</span>
                       <span v-if="multiple && draft.exclusive.includes(row.key)" class="badge badge-ghost badge-sm">allein</span>
+                      <span v-if="multiple && draft.pinned.includes(row.key)" class="badge badge-ghost badge-sm">immer vorn</span>
                     </span>
                   </button>
                   <button
@@ -694,10 +729,16 @@ watch(wide, (w) => {
                 <ul v-if="moreOpen" class="menu absolute bottom-full left-0 z-10 mb-1 w-56 rounded-box border border-base-300 bg-base-100 p-1 shadow-lg">
                   <li><button type="button" class="min-h-11" :disabled="!filledCount" data-options-copy @click="copyAsText">Als Text kopieren</button></li>
                   <li><button type="button" class="min-h-11" :disabled="!draft.rows.length" data-options-select-mode @click="startSelecting">Mehrere löschen</button></li>
-                  <li v-if="multiple">
+                  <li>
                     <label class="flex min-h-11 cursor-pointer items-center gap-2">
                       <input type="checkbox" class="checkbox checkbox-sm" :checked="draft.defaultEmpty" data-options-default-empty @change="update(setDefaultEmpty(draft, ($event.target as HTMLInputElement).checked))" />
                       Ohne Vorauswahl
+                    </label>
+                  </li>
+                  <li v-if="multiple">
+                    <label class="flex min-h-11 cursor-pointer items-center gap-2">
+                      <input type="checkbox" class="checkbox checkbox-sm" :checked="draft.clickOrder" data-options-click-order @change="update(setClickOrder(draft, ($event.target as HTMLInputElement).checked))" />
+                      Reihenfolge wie angeklickt
                     </label>
                   </li>
                 </ul>

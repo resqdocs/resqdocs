@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { compareVersions, bytesToBase64, runFirmwareUpdate } from './firmwareUpdate.ts'
+import { compareVersions, bytesToBase64, FirmwareRebootTimeout, RECONNECT_AFTER_MS, RECONNECT_EVERY_MS, runFirmwareUpdate } from './firmwareUpdate.ts'
 import type { OtaManifest, PicoClient, PicoStatus } from './picoTypes.ts'
 
 const firmware = new Uint8Array(20000).map((_, i) => i % 251)
@@ -163,6 +163,77 @@ test('runFirmwareUpdate: Bridge kommt nicht zurueck -> Timeout-Fehler', async ()
   await assert.rejects(
     () => runFirmwareUpdate(client, manifest, firmware.buffer.slice(0) as ArrayBuffer, { sleep: fastSleep, pollIntervalMs: 10, pollBudgetMs: 50 }),
     /nicht wieder erreichbar/,
+  )
+})
+
+// Build 43: Beim Neustart verschwindet das WLAN der Bridge; Android gibt die Bindung frei, iOS wechselt evtl. das Netz.
+test('runFirmwareUpdate: nach dem Neustart ohne Antwort tritt die App dem Bridge-WLAN wieder bei (ab 10 s, alle 20 s)', async () => {
+  // 2-s-Takt: 20 Fehlversuche (40 s), dann ist die Bridge wieder da.
+  const client = createFakeClient({ healthSequence: [...Array(20).fill(false), true] })
+  const reconnects: number[] = []
+  const waits: number[] = []
+  let waited = 0
+  await runFirmwareUpdate(client, manifest, firmware.buffer.slice(0) as ArrayBuffer, {
+    sleep: async (ms) => { waited += ms },
+    now: () => waited,
+    pollIntervalMs: 2000,
+    onWaiting: (ms) => waits.push(ms),
+    reconnect: async () => { reconnects.push(waited) },
+  })
+  assert.equal(RECONNECT_AFTER_MS, 10000)
+  assert.equal(RECONNECT_EVERY_MS, 20000)
+  assert.deepEqual(reconnects, [10000, 30000], 'erst nach 10 s, dann höchstens alle 20 s')
+  assert.equal(waits[0], 2000)
+  assert.equal(waits.at(-1), 40000)
+})
+
+test('runFirmwareUpdate: Wiederverbinden nach echter Zeit, auch wenn jede Prüfung bis zur Frist hängt', async () => {
+  // Jede ausbleibende Antwort kostet 3 s (Frist), dazu 2 s Pause: nach zwei Prüfungen sind 10 s vergangen.
+  const client = createFakeClient({ healthSequence: [false, false, false, true] })
+  let t = 0
+  const health = client.health.bind(client)
+  client.health = async () => { t += 3000; return health() }
+  const at: number[] = []
+  await runFirmwareUpdate(client, manifest, firmware.buffer.slice(0) as ArrayBuffer, {
+    sleep: async (ms) => { t += ms },
+    now: () => t,
+    pollIntervalMs: 2000,
+    reconnect: async () => { at.push(t) },
+  })
+  assert.deepEqual(at, [10000])
+})
+
+test('runFirmwareUpdate: 90-s-Frist nach echter Zeit, nicht nur nach den Pausen', async () => {
+  const client = createFakeClient({ healthSequence: [false] })
+  let t = 0
+  const health = client.health.bind(client)
+  client.health = async () => { t += 3000; return health() }
+  await assert.rejects(
+    () => runFirmwareUpdate(client, manifest, firmware.buffer.slice(0) as ArrayBuffer, { sleep: async (ms) => { t += ms }, now: () => t, pollIntervalMs: 2000 }),
+    (e: unknown) => e instanceof FirmwareRebootTimeout && /90 s/.test((e as Error).message),
+  )
+  // 5 s je Runde (2 s Pause + 3 s Frist): 18 Prüfungen, nicht 45.
+  assert.equal(client.calls.filter((c) => c.kind === 'health').length, 18)
+})
+
+test('runFirmwareUpdate: Fehler beim Wiederverbinden halten das Warten nicht an', async () => {
+  const client = createFakeClient({ healthSequence: [...Array(8).fill(false), true] })
+  let calls = 0
+  let t = 0
+  await runFirmwareUpdate(client, manifest, firmware.buffer.slice(0) as ArrayBuffer, {
+    sleep: async (ms) => { t += ms },
+    now: () => t,
+    pollIntervalMs: 2000,
+    reconnect: async () => { calls++; throw new Error('kein WLAN') },
+  })
+  assert.equal(calls, 1)
+})
+
+test('runFirmwareUpdate: Bridge kommt nicht zurück -> eigener Fehler (Version danach neu prüfen)', async () => {
+  const client = createFakeClient({ healthSequence: [false] })
+  await assert.rejects(
+    () => runFirmwareUpdate(client, manifest, firmware.buffer.slice(0) as ArrayBuffer, { sleep: fastSleep, pollIntervalMs: 10, pollBudgetMs: 50 }),
+    (e: unknown) => e instanceof FirmwareRebootTimeout,
   )
 })
 

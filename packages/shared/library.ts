@@ -135,7 +135,7 @@ export function importWithChoices(
     const existing = findProtocolByName(list, title)
     if (existing && c.overwrite && before.has(existing.id)) {
       const r = overwriteProtocolById(list, existing.id, tree, nextId)
-      before.delete(existing.id) // jede vorhandene Vorlage höchstens einmal ersetzen
+      before.delete(existing.id) // jede vorhandene Protokollvorlage höchstens einmal ersetzen
       list = r.protocols
       added.push(r.added)
       overwritten++

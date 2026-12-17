@@ -17,10 +17,32 @@ export interface UpdateOptions extends UpdateCallbacks {
   sleep?: (ms: number) => Promise<void>
   pollIntervalMs?: number
   pollBudgetMs?: number
+  /**
+   * Nach dem Neustart antwortet die Bridge noch nicht: Das Handy hat ihr WLAN beim Neustart verloren (Android gibt die
+   * Bindung frei, sobald das Netz verschwindet; iOS wechselt evtl. in ein anderes Netz). Ab RECONNECT_AFTER_MS ohne
+   * Antwort höchstens alle RECONNECT_EVERY_MS aufgerufen, um wieder beizutreten. Fehler zählen nicht.
+   */
+  reconnect?: () => Promise<void>
+  /** Nach jeder Neustart-Prüfung ohne Antwort: so lange wird schon gewartet (Anzeige „Bridge-WLAN neu verbinden“). */
+  onWaiting?: (waitedMs: number) => void
+  /** Uhr für Wiederverbinden und Warte-Anzeige (echte Zeit seit dem Neustart; eine ausbleibende Antwort dauert bis
+   *  zu 3 s). Injektierbar für Tests; Default: Date.now. */
+  now?: () => number
 }
 
 const POLL_INTERVAL_MS = 2000
 const POLL_BUDGET_MS = 90000
+/** Ein Neustart der Bridge mit WLAN dauert wenige Sekunden: so lange ohne Antwort erst einmal einfach weiter fragen. */
+export const RECONNECT_AFTER_MS = 10000
+export const RECONNECT_EVERY_MS = 20000
+
+/** Die Bridge hat nach dem Neustart nicht geantwortet. Das Update kann trotzdem angekommen sein: Version neu prüfen. */
+export class FirmwareRebootTimeout extends Error {
+  constructor() {
+    super('Die Bridge war nach dem Update 90 s lang nicht wieder erreichbar.')
+    this.name = 'FirmwareRebootTimeout'
+  }
+}
 
 /**
  * Numerischer Semver-Vergleich: >0 wenn a neuer als b, 0 bei gleich, <0 sonst.
@@ -80,15 +102,29 @@ export async function runFirmwareUpdate(
 
   opts.onPhase?.('verifying')
   const { rebooting } = await client.otaCommit()
-  if (!rebooting) throw new Error('Bridge hat das Update angenommen, aber keinen Neustart gemeldet')
+  if (!rebooting) throw new Error('Die Bridge hat das Update angenommen, aber keinen Neustart gemeldet.')
 
   // Reboot abwarten: erst wieder erreichbar UND mit der neuen Version melden.
   opts.onPhase?.('rebooting')
-  let waited = 0
-  while (waited < pollBudget) {
+  const now = opts.now ?? Date.now
+  const rebootAt = now()
+  let lastReconnect = -Infinity
+  // Frist nach echter Zeit: Eine ausbleibende Antwort dauert bis zu 3 s, die Pausen allein wären zu kurz gezählt.
+  while (now() - rebootAt < pollBudget) {
     await sleep(pollInterval)
-    waited += pollInterval
-    if (!(await client.health())) continue
+    if (!(await client.health())) {
+      const elapsed = now() - rebootAt
+      opts.onWaiting?.(elapsed)
+      if (opts.reconnect && elapsed >= RECONNECT_AFTER_MS && elapsed - lastReconnect >= RECONNECT_EVERY_MS) {
+        lastReconnect = elapsed
+        try {
+          await opts.reconnect()
+        } catch {
+          /* nächster Versuch beim nächsten Abstand; das Polling läuft weiter */
+        }
+      }
+      continue
+    }
     let fwVersion: string
     try {
       fwVersion = (await client.status()).fwVersion
@@ -100,7 +136,7 @@ export async function runFirmwareUpdate(
       return
     }
     // Bridge ist da, meldet aber die ALTE Version -> Update nicht angewendet.
-    throw new Error(`Bridge meldet nach dem Neustart ${fwVersion} statt ${manifest.version}`)
+    throw new Error(`Die Bridge meldet nach dem Neustart ${fwVersion} statt ${manifest.version}.`)
   }
-  throw new Error('Bridge nach dem Update nicht wieder erreichbar (90 s) - Status manuell pruefen')
+  throw new FirmwareRebootTimeout()
 }

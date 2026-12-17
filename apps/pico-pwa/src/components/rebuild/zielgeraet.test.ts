@@ -20,12 +20,31 @@ test('Werte: „Dieses Gerät“ erkannt, an die Bridge geht nur ein Bridge-Ziel
   for (const os of [THIS_DEVICE, undefined, null, '', 'linux']) assert.equal(bridgeOs(os), 'win_de', String(os))
 })
 
-test('Einstellungen: vierte Option „Dieses Gerät“ unter den Bridge-Zielen', () => {
-  const s = read('../settings/AppSettingsSection.vue')
-  const sel = s.slice(s.indexOf('Standard-Zielgerät (OS)'), s.indexOf('</select>', s.indexOf('Standard-Zielgerät (OS)')))
-  assert.match(sel, /<option value="ios">iPad \(ios\)<\/option>[\s\S]*<option :value="THIS_DEVICE">Dieses Gerät<\/option>/)
-  // Die Probe-Eingabe auf der Bridge-Seite tippt immer über die Bridge: dort keine solche Option.
-  assert.doesNotMatch(read('../settings/DeviceSection.vue'), /THIS_DEVICE|Dieses Gerät/)
+test('Einstellungen > Bridge: vierte Option „Dieses Gerät“ unter den Bridge-Zielen (seit 3.0 dort, nicht mehr in den App-Einstellungen)', async () => {
+  const { BRIDGE_PAGE_TEXT } = await import('../../../../../packages/protocol-core-ui/terms.ts')
+  const picker = read('../settings/bridge/BridgeTargetPicker.vue')
+  // Reihenfolge wie bisher: Windows, macOS, iPad, dahinter „Dieses Gerät“ nur auf Wunsch.
+  assert.match(picker, /\{ value: 'win_de', label: T\.targets\.win_de \},\s*\{ value: 'mac_de', label: T\.targets\.mac_de \},\s*\{ value: 'ios', label: T\.targets\.ios \},/)
+  assert.match(picker, /props\.withThisDevice \? \[\.\.\.base, \{ value: THIS_DEVICE, label: T\.targets\.this_device \}\] : base/)
+  assert.equal(BRIDGE_PAGE_TEXT.targets.this_device, 'Dieses Gerät')
+  // Gewählt mit Rand und heller Fläche, nie als Hauptknopf; Zustand für Vorleser.
+  assert.match(picker, /:class="model === o\.value \? 'border-2 border-base-content bg-base-200' : 'border border-base-300 bg-base-100'"/)
+  assert.match(picker, /:aria-pressed="model === o\.value"/)
+  assert.match(picker, /min-h-11/)
+  assert.doesNotMatch(picker.slice(picker.indexOf('<template>')), /btn-primary/)
+  // Das Standard-Zielgerät (settings.defaultOs) mit „Dieses Gerät“, gespeichert wie bisher.
+  const typing = read('../settings/bridge/BridgeTypingSection.vue')
+  assert.match(typing, /<BridgeTargetPicker v-model="target" :with-this-device="true" \/>/)
+  assert.match(typing, /get: \(\) => settings\.defaultOs,\s*set: \(v: string\) => \{\s*settings\.defaultOs = v\s*void saveSettings\(\)/)
+  // Die App-Einstellungen zeigen es nicht mehr, sondern führen dorthin.
+  const app = read('../settings/AppSettingsSection.vue')
+  assert.doesNotMatch(app, /settings\.defaultOs|THIS_DEVICE|Standard-Zielgerät/)
+  assert.match(app, /data-moved-to-bridge @click="openBridgePage\(\)"/)
+  // Die Probe-Eingabe (Testtext) tippt immer über die Bridge: dort keine solche Option.
+  const test = read('../settings/bridge/BridgeTestTextSheet.vue')
+  assert.match(test, /<BridgeTargetPicker v-model="target" :with-this-device="false" \/>/)
+  assert.match(test, /set: \(v: string\) => \{ os\.value = bridgeOs\(v\) \}/)
+  assert.doesNotMatch(test, /THIS_DEVICE|Dieses Gerät/)
 })
 
 test('Einsatz: bei „Dieses Gerät“ nur Kopieren, sonst Bridge wie bisher', () => {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appTransferConfig } from '@/diagnostics/transferConfig'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { App as CapApp } from '@capacitor/app'
 import type { LibrarySnippet } from '@/storage/types'
@@ -9,6 +10,9 @@ import { shareJson, copyToClipboard } from '@/utils/fileTransfer'
 import ConfirmDialog from '@resqdocs/protocol-core-ui/components/ConfirmDialog.vue'
 import InfoTip from '@resqdocs/protocol-core-ui/components/InfoTip.vue'
 import LongTextDialog from '@resqdocs/protocol-core-ui/components/LongTextDialog.vue'
+import SnippetGapInsert from '@resqdocs/protocol-core-ui/components/snippet/SnippetGapInsert.vue'
+import SnippetText from '@resqdocs/protocol-core-ui/components/snippet/SnippetText.vue'
+import { countSnippetGaps, gapCountLabel } from '@resqdocs/protocol-core/snippetGaps'
 import { INFO } from '@resqdocs/protocol-core-ui/terms'
 import { useTransferShare } from '@resqdocs/protocol-core-ui/useTransferShare'
 import { shouldCloseCard, tapIsPending } from '@resqdocs/protocol-core-ui/cardFocusGuard'
@@ -18,6 +22,8 @@ import { scrollIntoViewSoon } from '@/shell/tabScroll'
 import ShortLinkToggle from '@resqdocs/protocol-core-ui/components/ShortLinkToggle.vue'
 import { useShortLink } from '@resqdocs/protocol-core-ui/useShortLink'
 import { focusWhenAttached } from '@resqdocs/protocol-core-ui/focusAttached'
+
+defineProps<{ grouped?: boolean }>()
 
 /**
  * Snippets im Bausteine-Menü. Mode-in-place wie Medikamente/Ärzte (Wiedererkennung): kompakte
@@ -45,7 +51,10 @@ function openBigText(): void {
 function onBigTextClosed(): void {
   expandOpen.value = false
   commitEdit()
+  gapOpen.value = false
 }
+// Kleines Fenster „Lücke einfügen“ im Schreib-Fenster.
+const gapOpen = ref(false)
 
 // Autofokus auf das Titel-Input der frisch gemounteten Karte (nextTick-Race vermeiden, wie MedplanFunction).
 let focusNext = false
@@ -56,7 +65,8 @@ function setEditTitle(el: unknown): void {
   }
 }
 
-const preview = (text: string): string => text.replace(/\s+/g, ' ').trim().slice(0, 60)
+// Vorschau in der Zeile: ohne Rand-Leerraum; die Zeile kürzt selbst (truncate), Lücken bleiben dabei hervorgehoben.
+const preview = (text: string): string => text.trim()
 const summaryTitle = (s: LibrarySnippet): string => s.title.trim() || '(ohne Titel)'
 
 function openEdit(s: LibrarySnippet): void {
@@ -163,7 +173,7 @@ async function addAndEdit(): Promise<void> {
     const id = await addSnippet()
     focusNext = true
     editingId.value = id
-    draftTitle.value = 'Neuer Textbaustein'
+    draftTitle.value = 'Neue Textvorlage'
     draftText.value = ''
     // Neue Karte steht am Ende der Liste: ins Bild holen (der Fokus allein scrollt auf Android nicht zuverlässig).
     void nextTick(() => scrollIntoViewSoon(editCardEl.value))
@@ -194,9 +204,8 @@ const importFile = ref<HTMLInputElement | null>(null)
 const ioMsg = ref<{ kind: 'ok' | 'err'; text: string } | null>(null)
 
 // --- Als verschlüsselten Kurz-Link teilen (Transfer, wie bei Vorlagen/Blöcken) ---
-const transferCfg = (import.meta.env.VITE_TRANSFER_URL as string | undefined)
-  ? { baseUrl: import.meta.env.VITE_TRANSFER_URL as string }
-  : undefined
+// Basis-Adresse wie bisher (VITE_TRANSFER_URL), dazu Status und Dauer im Fehlerprotokoll (diagnostics/transferConfig.ts).
+const transferCfg = appTransferConfig
 const { ttl: shareTtl, shareBusy, shareLink, shareError, share: shareStart, reset: shareReset } = useTransferShare(transferCfg)
 const { short: shortWanted, shortBusy, shortError, shownLink, displayLink, displayLabel, isCode, copyFailed, copyShown } = useShortLink(() => shareLink.value, transferCfg)
 const shareOpenId = ref<string | null>(null)
@@ -280,7 +289,7 @@ async function exportDownload(s: LibrarySnippet): Promise<void> {
   const name = (p.title.trim() || s.id || 'snippet').replace(/[^a-z0-9_-]+/gi, '-')
   try {
     // shareJson: nativ Cache-Datei + System-Share-Sheet, Web -> Blob-Download (wie BlockLibrarySection).
-    await shareJson(`snippet-${name}.json`, exportSnippet(p), 'Textbaustein exportieren')
+    await shareJson(`snippet-${name}.json`, exportSnippet(p), 'Textvorlage exportieren')
   } catch (err) {
     const m = err instanceof Error ? err.message : String(err)
     if (!/cancel|abbruch/i.test(m)) ioMsg.value = { kind: 'err', text: 'Export fehlgeschlagen: ' + m } // Nutzer-Abbruch nicht als Fehler
@@ -291,16 +300,17 @@ async function exportDownload(s: LibrarySnippet): Promise<void> {
 </script>
 
 <template>
-  <section class="card bg-base-100 shadow">
-    <div class="card-body gap-2 p-4">
+  <!-- grouped: im Tab Vorlagen als Inhalt einer Gruppe (VorlagenListe); Titel, Zahl und ⓘ stehen dann im Gruppenkopf. -->
+  <section :class="grouped ? '' : 'card bg-base-100 shadow'">
+    <div :class="grouped ? 'space-y-2' : 'card-body gap-2 p-4'">
       <div class="flex items-center gap-2">
-        <h3 class="font-semibold">Textbausteine</h3>
-        <InfoTip :info="INFO.snippets" />
-        <span v-if="snippets.length" class="badge badge-neutral badge-sm">{{ snippets.length }}</span>
-        <button class="btn btn-ghost btn-sm ml-auto min-h-11 min-w-11 px-1.5" type="button" aria-label="Textbaustein aus Datei importieren" title="Aus Datei importieren" data-import-file @click="pickImportFile">
+        <h3 v-if="!grouped" class="font-semibold">Textvorlagen</h3>
+        <InfoTip v-if="!grouped" :info="INFO.snippets" />
+        <span v-if="!grouped && snippets.length" class="badge badge-neutral badge-sm">{{ snippets.length }}</span>
+        <button class="btn btn-ghost btn-sm ml-auto min-h-11 min-w-11 px-1.5" type="button" aria-label="Textvorlage aus Datei importieren" title="Aus Datei importieren" data-import-file @click="pickImportFile">
           <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12" /><path d="M8 11l4 4 4-4" /><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" /></svg>
         </button>
-        <button class="btn btn-primary btn-sm min-h-11 min-w-11 px-1.5" type="button" :disabled="adding" aria-label="Neuer Textbaustein" title="Neuer Textbaustein" @click="addAndEdit"><span class="text-lg leading-none" aria-hidden="true">＋</span></button>
+        <button class="btn btn-primary btn-sm min-h-11 min-w-11 px-1.5" type="button" :disabled="adding" aria-label="Neue Textvorlage" title="Neue Textvorlage" @click="addAndEdit"><span class="text-lg leading-none" aria-hidden="true">＋</span></button>
       </div>
 
       <!-- Dateiauswahl für den Import-Knopf oben: unsichtbar, aber nicht display:none (iOS öffnet sie sonst nicht). -->
@@ -317,13 +327,14 @@ async function exportDownload(s: LibrarySnippet): Promise<void> {
           type="button"
           class="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-xl border border-base-300 bg-base-100 px-3 py-2 text-left shadow-sm active:bg-base-200"
           :aria-expanded="false"
-          :aria-label="`Textbaustein ${summaryTitle(s)} — bearbeiten`"
+          :aria-label="`Textvorlage ${summaryTitle(s)} — bearbeiten`"
           @click="openEdit(s)"
         >
-          <span class="min-w-0 flex-1 truncate text-sm">
+          <span class="min-w-0 flex-1 truncate text-sm leading-relaxed">
             <span class="font-medium">{{ summaryTitle(s) }}</span>
-            <span v-if="s.text.trim()" class="text-base-content/75"> — {{ preview(s.text) }}</span>
+            <span v-if="s.text.trim()" class="text-base-content/75"> — <SnippetText :text="preview(s.text)" flat /></span>
           </span>
+          <span v-if="countSnippetGaps(s.text)" class="shrink-0 text-xs text-base-content/75" data-snippet-gap-count>{{ gapCountLabel(countSnippetGaps(s.text)) }}</span>
           <span class="shrink-0 text-base-content/75" aria-hidden="true">✎</span>
         </button>
 
@@ -342,20 +353,20 @@ async function exportDownload(s: LibrarySnippet): Promise<void> {
               @focus="scrollIntoViewSoon(editCardEl)"
               class="input input-sm flex-1 font-medium"
               placeholder="Titel"
-              aria-label="Titel des Textbausteins"
+              aria-label="Titel der Textvorlage"
             />
-            <button type="button" class="btn btn-ghost btn-sm btn-circle min-h-11 min-w-11 text-error" :aria-label="`Textbaustein ${draftTitle || 'ohne Titel'} löschen`" @click="pendingDelete = s.id">✕</button>
+            <button type="button" class="btn btn-ghost btn-sm btn-circle min-h-11 min-w-11 text-error" :aria-label="`Textvorlage ${draftTitle || 'ohne Titel'} löschen`" @click="pendingDelete = s.id">✕</button>
           </div>
           <!-- Text wie das große Textfeld im Einsatz (LongTextField): Vorschau im Aussehen eines Textfelds, ein Tipp
                öffnet das Schreib-Fenster. Kein kleines Textfeld in der Karte, das mit offener Tastatur schrumpft. -->
           <button
             type="button"
             class="textarea textarea-bordered textarea-sm min-h-[4.5rem] w-full whitespace-pre-wrap text-left"
-            aria-label="Text des Textbausteins bearbeiten"
+            aria-label="Text der Textvorlage bearbeiten"
             data-snippet-text
             @click="openBigText"
           >
-            <span v-if="draftText.trim()" class="line-clamp-3 text-base-content/80">{{ draftText }}</span>
+            <span v-if="draftText.trim()" class="line-clamp-3 leading-relaxed text-base-content/80"><SnippetText :text="draftText" /></span>
             <span v-else class="text-base-content/75">Text eingeben …</span>
           </button>
           <!-- Knopfzeile bewusst NICHT an die Tastatur gebunden (kein kb-sticky): sie schob sich beim Tippen des
@@ -365,10 +376,10 @@ async function exportDownload(s: LibrarySnippet): Promise<void> {
               <svg v-if="copiedId === s.id" class="size-5 text-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5" /></svg>
               <svg v-else class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" /></svg>
             </button>
-            <button type="button" class="btn btn-ghost btn-sm min-h-11 min-w-11 px-1.5" aria-label="Textbaustein als Datei exportieren" title="Als Datei exportieren" :disabled="sharing" @click="exportDownload(s)">
+            <button type="button" class="btn btn-ghost btn-sm min-h-11 min-w-11 px-1.5" aria-label="Textvorlage als Datei exportieren" title="Als Datei exportieren" :disabled="sharing" @click="exportDownload(s)">
               <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a2 2 0 002 2h12a2 2 0 002-2v-7" /><path d="M12 16V3" /><path d="M8 7l4-4 4 4" /></svg>
             </button>
-            <button type="button" class="btn btn-ghost btn-sm min-h-11 min-w-11 px-1.5" :class="shareOpenId === s.id ? 'btn-active' : ''" aria-label="Textbaustein teilen (Link und QR)" title="Teilen (Link & QR)" @click="openLinkShare(s)">
+            <button type="button" class="btn btn-ghost btn-sm min-h-11 min-w-11 px-1.5" :class="shareOpenId === s.id ? 'btn-active' : ''" aria-label="Textvorlage teilen (Link und QR)" title="Teilen (Link & QR)" @click="openLinkShare(s)">
               <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" /></svg>
             </button>
             <button type="button" class="btn btn-primary btn-sm min-h-11" @click="closeEdit">Fertig</button>
@@ -397,7 +408,7 @@ async function exportDownload(s: LibrarySnippet): Promise<void> {
         </div>
       </template>
       </div>
-      <p v-if="!snippets.length" class="px-1 py-1 text-sm text-base-content/75">Noch keine Textbausteine.</p>
+      <p v-if="!snippets.length" class="px-1 py-1 text-sm text-base-content/75">Noch keine Textvorlagen.</p>
     </div>
 
     <!-- Grosses Textfeld: der Text der OFFENEN Karte (draftText, live) im Schreib-Fenster (dasselbe wie im
@@ -407,16 +418,24 @@ async function exportDownload(s: LibrarySnippet): Promise<void> {
     <LongTextDialog
       ref="bigText"
       v-model="draftText"
-      :title="`${draftTitle.trim() || 'Textbaustein'} — Text`"
+      :title="`${draftTitle.trim() || 'Textvorlage'} — Text`"
       placeholder="Neutraler Text …"
       hint="Wird beim Schließen gespeichert"
       @close="onBigTextClosed"
-    />
+    >
+      <!-- „Lücke einfügen“ setzt {{…}} an der Schreibmarke im Text ein (snippetGaps.ts). -->
+      <template #tools>
+        <button type="button" class="btn btn-sm min-h-11 shrink-0" data-snippet-gap-open @click="gapOpen = true">Lücke einfügen</button>
+      </template>
+      <template #layer="{ insert, refocus }">
+        <SnippetGapInsert v-if="gapOpen" @insert="(t) => { gapOpen = false; insert(t) }" @cancel="gapOpen = false; refocus()" />
+      </template>
+    </LongTextDialog>
 
     <ConfirmDialog
       v-if="pendingDelete"
-      :title="`Textbaustein „${pendingTitle}“ löschen?`"
-      message="Der Textbaustein wird gelöscht. Bereits eingefügte Kopien bleiben unverändert. Das lässt sich nicht rückgängig machen."
+      :title="`Textvorlage „${pendingTitle}“ löschen?`"
+      message="Die Textvorlage wird gelöscht. Bereits eingefügte Kopien bleiben unverändert. Das lässt sich nicht rückgängig machen."
       confirm-label="Löschen"
       @confirm="confirmDelete"
       @cancel="pendingDelete = null"

@@ -3,10 +3,36 @@
 
 export type FillMode = 'inclusive' | 'exclusive'
 
-/** Eine Bedingung: im Auswahlfeld `fieldId` ist eine der `options` gewaehlt. */
+/** Eine Bedingung: im Auswahlfeld `fieldId` ist eine der `options` gewaehlt.
+ *  `custom`: trifft auch zu, wenn dort ein eigener Text („individuell“) steht - auch einer, der aus einer Option
+ *  weitergeschrieben wurde. ADDITIV: aeltere App-Versionen pruefen nur `options`; eine Bedingung allein mit
+ *  `custom` ist dort ungueltig und wird uebergangen (das Element bleibt dank `defaultExcluded` aus, bis man es
+ *  von Hand einschaltet). */
 export interface Condition {
   fieldId: string
   options: string[]
+  custom?: true
+  /** Verneinung „ist nicht“ (ab App-Version 3.0.0): Steht `notOptions` (als Liste) an der Bedingung, trifft sie zu,
+   *  wenn im Feld etwas gewaehlt ist, aber KEINE dieser Antworten (und mit `custom` auch kein eigener Text). `options`
+   *  enthaelt dann nur den Platzhalter „(braucht neuere ResQDocs-App)“ (LEGACY_GUARD_OPTION, setzt die App selbst):
+   *  Aeltere App-Versionen werten nur `options` aus, der Platzhalter ist nie gewaehlt, die Bedingung trifft dort also
+   *  nie zu, auch in einer Regel mit weiteren Bedingungen; das Element bleibt aus, bis man es von Hand einschaltet.
+   *  Echte Optionen neben `notOptions` machen die Bedingung ungueltig. Ein nicht erhobenes oder noch unbeantwortetes
+   *  Quellfeld loest auch „ist nicht“ nicht aus. Gibt es keine der genannten Antworten mehr im Feld (entfernt), trifft
+   *  sie nie zu, wie eine Bedingung, die nur entfernte Optionen nennt. */
+  notOptions?: string[]
+}
+
+/** Eigener Text eines Lückentext-Abschnitts im Einsatz (am Füllzustand des Abschnitts, siehe clozeOwn.ts).
+ *  `on`: der Abschnitt gibt diesen Text statt des Lückentexts aus; sonst ruht er (nie in der Ausgabe).
+ *  `basis`: der Lückentext, wie er beim Übernehmen im Protokoll stand (erkennt spätere Änderungen).
+ *  `defaults`/`open`: Standardwerte bzw. offene Lücken beim Übernehmen (für den Prüf-Hinweis). */
+export interface ClozeOwn {
+  text: string
+  on: boolean
+  basis: string
+  defaults: number
+  open: number
 }
 
 /**
@@ -18,6 +44,11 @@ export interface Condition {
 export interface Dependency {
   conditions: Condition[]
   match?: 'any'
+  /** „Wenn die Bedingung zutrifft“ (ab App-Version 3.0.0, Maintainer 2026-12-14): ohne Angabe wird das Element beim
+   *  Zutreffen erhoben (✓). Mit 'excluded' erscheint es, bleibt aber „nicht erhoben“ (−), bis man es antippt: für
+   *  Elemente, die dann relevant werden KÖNNEN, nicht müssen (z. B. Perfusoren beim Sekundärtransport). Ältere
+   *  App-Versionen ignorieren die Angabe und erheben das Element beim Zutreffen wie bisher. */
+  whenShown?: 'excluded'
 }
 
 /** Anderer Standardwert eines Feldes, solange die Bedingung zutrifft (dependencies.ts). */
@@ -145,10 +176,20 @@ export interface Field {
    *  gilt die deutsche Aufzaehlung („a, b und c"). Leerzeichen zaehlen mit; Zeilenumbrueche entfallen.
    *  ADDITIV: aeltere App-Versionen ignorieren die Eigenschaft und geben die Aufzaehlung aus. */
   multiSeparator?: string
-  /** Bei multiple: „startet ohne Auswahl" - KEINE Option ist vorausgewaehlt (z. B. Einsatzcodes, wo eine
+  /** Bei multiple: Reihenfolge der gewaehlten Werte. 'clicked' = wie angeklickt (zuerst Angetipptes steht vorn; eine
+   *  vorausgewaehlte Standard-Option gilt als zuerst gewaehlt, abgewaehlt und wieder angetippt kommt sie ans Ende).
+   *  Fehlt die Eigenschaft, gilt wie bisher die Reihenfolge der Optionsliste. ADDITIV (ab App 3.0.0): aeltere
+   *  App-Versionen ordnen nach der Liste; gespeicherte Werte und Ausgabeformat bleiben gleich. */
+  selectionOrder?: 'clicked'
+  /** Bei multiple: Optionen (exakte Strings aus options), die „immer vorn“ stehen - gewaehlt stehen sie in der
+   *  Ausgabe zuerst, untereinander in der Reihenfolge der Optionsliste; danach die uebrigen (Liste bzw. wie
+   *  angeklickt). ADDITIV (ab App 3.0.0): aeltere App-Versionen ordnen wie ohne die Eigenschaft. */
+  pinnedOptions?: string[]
+  /** Bei einer Auswahl: „startet ohne Auswahl" - KEINE Option ist vorausgewaehlt (z. B. Einsatzcodes, wo eine
    *  Vorauswahl einen falschen Code dokumentieren wuerde). Ohne die Eigenschaft gilt wie bisher die
    *  Standard-Option (default, sonst die oberste). Eine leere Auswahl ist dann der Ausgangszustand (✓, nichts
-   *  in der Ausgabe; ein Pflichtfeld bleibt „noch offen"), nicht „nicht erhoben". Nur mit multiple wirksam. */
+   *  in der Ausgabe; ein Pflichtfeld bleibt „noch offen"), nicht „nicht erhoben". Nur mit options wirksam.
+   *  Mehrfachauswahl ab App 1.6.0, Einzelauswahl ab 3.0.0 (aeltere Apps waehlen dort die oberste Option vor). */
   defaultEmpty?: boolean
   /** Freitext mehrzeilig erfassen: im ✎-Modus ein grosses Textfeld (Sheet) statt einzeiligem <input>
    *  - fuer lange Eingaben (Anamnese, Verlauf). Nur OHNE options wirksam (Select hat keine
@@ -176,7 +217,7 @@ export interface Field {
 
 /** Funktions-Knoten: ein BLATT mit eigener Einsatz-UI + eigenem Wert (erste Funktion: Medikamentenplan).
  *  functionKind = innerer Diskriminator (waechst), aufgeloest ueber die Funktions-Registry. Immer Block. */
-export type FunctionKind = 'medikamentenplan' | 'aerzte' | 'packYears' | 'news2' | 'lams' | 'fast4d' | 'zops' | 'sgarbossa' | 'egsys' | 'bmi'
+export type FunctionKind = 'medikamentenplan' | 'aerzte' | 'packYears' | 'news2' | 'lams' | 'fast4d' | 'zops' | 'sgarbossa' | 'egsys' | 'bmi' | 'perrla'
 
 /** Zeilen-Layout-Konfiguration einer Funktion (pro functionKind in der Registry interpretiert). Alle
  *  Felder optional + primitiv -> JSON-Roundtrip trivial; fehlt -> heutiges Verhalten (block, ohne pre/suf). */
@@ -197,6 +238,16 @@ export interface FunctionConfig {
   /** Zeichen am Ende der Ergebniszeile (alle einzeiligen Funktionen, Registry `lineEnd`).
    *  Fehlt -> Standard der Funktion (je nach Funktion '.' oder nichts); leer ('') -> nichts am Ende. */
   lineEnd?: string
+  /** Nur Medikationsplan: Zeile „Zusatz“ vor dem Plan nennt Diabetes (Typ, insulinpflichtig), wenn ein als
+   *  Diabetes-Mittel markiertes Präparat im Plan steht (functions/medZusatz.ts). Fehlt/false -> aus. */
+  zusatzDiabetes?: boolean
+  /** Nur Medikationsplan: Zeile „Zusatz“ vor dem Plan nennt die Blutverdünnung (NOAK, Vitamin-K-Antagonist,
+   *  Thrombozytenhemmer mit Wirkstoff). Fehlt/false -> aus. */
+  zusatzBlutverduennung?: boolean
+  /** Nur Medikationsplan: Bezeichnung der Zusatz-Zeile („CAVE“ -> „CAVE: Diabetes …“). Fehlt/leer -> „Zusatz“. */
+  zusatzLabel?: string
+  /** Nur Medikationsplan: Stelle der Zusatz-Zeile, eigene Zeile vor oder nach dem Plan. Fehlt -> 'before'. */
+  zusatzPosition?: 'before' | 'after'
 }
 
 export interface FunctionNode {
@@ -251,6 +302,17 @@ export interface MedikamenteRow {
   kommentar?: string
   /** Pharmazentralnummer (optional, aus Scan/Lookup) - fuer den Bibliotheks-Transfer. */
   pzn?: string
+  /** Zusatz im Medikationsplan: zaehlt als Blutverduennung. Aus der PZN-Bibliothek uebernommen oder im Einsatz
+   *  gewaehlt (unbekannte PZN / ohne PZN). Fehlt = nein. Werte: functions/medZusatz.ts. */
+  blutverduennung?: 'noak' | 'vka' | 'heparin' | 'thrombozytenhemmer'
+  /** Zusatz im Medikationsplan: zaehlt als Diabetes-Mittel. Fehlt = nein. */
+  diabetes?: 'insulin' | 'antidiabetikum'
+  /** Blutverduennung an dieser Zeile im Einsatz selbst angetippt (auch ein bewusstes „nein“). Nur dann bietet der
+   *  Knopf „In die PZN-Bibliothek übernehmen“ an, sie dorthin zu uebertragen (Maintainer 2026-12-08: „nur aktiv Gewähltes zählt“).
+   *  Fehlt = aus der Bibliothek uebernommen oder nie beruehrt. Steht nicht im Protokolltext. */
+  blutverduennungGewaehlt?: boolean
+  /** Wie blutverduennungGewaehlt, fuer den Diabetes-Zusatz. */
+  diabetesGewaehlt?: boolean
 }
 
 /** Eine Zeile der Funktion „Kontakte/Ärzte". name pflicht (wie MedikamenteRow), Rest optional
@@ -377,18 +439,33 @@ export interface BMIRow {
   bmiHeight?: number
 }
 
+/** Eingabe der Funktion „PERRLA" (Pupillen-Befund): genau EINE Zeile pro Knoten. Weite, gleich weit, rund und
+ *  Lichtreaktion je als einfache Antwort (keine Millimeter), Seite nur bei einem auffaelligen Befund; die
+ *  Akkommodation ist mit „nicht geprueft" vorbelegt. Werte und Text: tools/perrlaDefs.mjs. Als Text statt Boolean,
+ *  weil der Entwurf Zeilen nur aus Booleans als leer verwirft. Feldnamen mit Praefix wie bei FAST4D. */
+export interface PERRLARow {
+  perrlaWeite?: 'eng' | 'mittel' | 'weit' | 'na'
+  perrlaGleich?: 'ja' | 'nein' | 'na'
+  perrlaGleichSeite?: 're' | 'li'
+  perrlaRund?: 'ja' | 'nein' | 'na'
+  perrlaRundSeite?: 're' | 'li' | 'bds'
+  perrlaLicht?: 'prompt' | 'traege' | 'keine' | 'na'
+  perrlaLichtSeite?: 're' | 'li' | 'bds'
+  perrlaAkko?: 'ok' | 'auff' | 'ng'
+}
+
 /** Zeilen-Typ einer Funktion - je functionKind verschieden, als Union (rueckwaerts-kompatibel:
  *  MedikamenteRow bleibt der erste Fall). Registry/Komponente kastellieren je Kind zur Laufzeit.
  *  Score-Funktionen (packYears) halten genau EINE Zeile mit ihren Eingaben (kein Namen-Feld). */
-export type FunctionRow = MedikamenteRow | ArztRow | PackYearsRow | NEWS2Row | LAMSRow | FAST4DRow | ZOPSRow | SgarbossaRow | EGSYSRow | BMIRow
+export type FunctionRow = MedikamenteRow | ArztRow | PackYearsRow | NEWS2Row | LAMSRow | FAST4DRow | ZOPSRow | SgarbossaRow | EGSYSRow | BMIRow | PERRLARow
 
 /** Ausfuell-Zustand eines BLATTS im Einsatz. Feld = Tri-State; Funktion = eigene Daten (rows).
  *  Fehlt -> 'confirmed' (Standardwert). */
 export type FieldFill =
-  | { state: 'confirmed'; prevValue?: string; auto?: true } // Standardwert wird verwendet; prevValue = ruhend gemerkter, zuletzt getippter Freitext
+  | { state: 'confirmed'; prevValue?: string; auto?: true; own?: ClozeOwn } // Standardwert wird verwendet; prevValue = ruhend gemerkter, zuletzt getippter Freitext; own = eigener Text eines Lückentext-Abschnitts
   | { state: 'custom'; value: string; values?: string[] } // bearbeiteter Wert; values gesetzt = Mehrfachauswahl (value = gerenderter Fliesstext, damit auch alte Apps beim Lesen den korrekten Text bekommen)
-  | { state: 'excluded'; prevValue?: string; prevValues?: string[]; auto?: true } // nicht erhoben -> entfaellt in der Ausgabe; prevValue = ruhend gemerkter Freitext, prevValues = ruhend gemerkte Multi-Auswahl
-  | { state: 'function'; rows: FunctionRow[]; status?: 'confirmed' | 'custom' | 'excluded'; text?: string; prevText?: string; auto?: true } // Funktions-Zeilen + Tri-State-Status + Freitext (custom) NEBEN den Zeilen; status fehlt -> confirmed (rueckwaerts-kompatibel); prevText = ruhend gemerkter Freitext
+  | { state: 'excluded'; prevValue?: string; prevValues?: string[]; auto?: true; own?: ClozeOwn } // nicht erhoben -> entfaellt in der Ausgabe; prevValue = ruhend gemerkter Freitext, prevValues = ruhend gemerkte Multi-Auswahl; own ruht mit
+  | { state: 'function'; rows: FunctionRow[]; status?: 'confirmed' | 'custom' | 'excluded'; text?: string; prevText?: string; auto?: true; diabetesTyp?: 'offen' | 'typ1' | 'typ2' | 'andere' | 'gestation' } // diabetesTyp = nur Medikationsplan, Wahl im Label „Diabetes“ (fehlt = noch nicht gewählt: Text „Typ offen“, ohne Insulin nur Vorschlag; 'offen' = „Typ offen“ gewählt); Funktions-Zeilen + Tri-State-Status + Freitext (custom) NEBEN den Zeilen; status fehlt -> confirmed (rueckwaerts-kompatibel); prevText = ruhend gemerkter Freitext
 // auto = von einer Abhaengigkeit gesetzt, nicht vom Anwender (dependencies.ts). Jede Eingabe des Anwenders
 // schreibt einen Zustand OHNE auto; daran erkennt die Regel, dass sie das Element nicht mehr anfassen darf.
 // prevValue/prevText sind RUHENDE Wiederherstellungs-Puffer: sie bewahren den zuletzt via ✎ getippten

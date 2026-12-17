@@ -59,9 +59,9 @@ test('detectAndParse: bekanntes schema, aber Parser lehnt ab -> ok:false MIT kin
 })
 
 test('kindNoun: nutzerlesbare Substantive', () => {
-  assert.equal(kindNoun('protocol'), 'Vorlage')
-  assert.equal(kindNoun('block'), 'Gespeicherter Abschnitt')
-  assert.equal(kindNoun('snippet'), 'Textbaustein')
+  assert.equal(kindNoun('protocol'), 'Protokollvorlage')
+  assert.equal(kindNoun('block'), 'Protokollbaustein')
+  assert.equal(kindNoun('snippet'), 'Textvorlage')
 })
 
 // „Alle exportieren“ im Online-Editor schreibt eine JSON-LISTE von Vorlagen. Die war bisher nirgends
@@ -83,10 +83,10 @@ test('Sammlung: leere Liste und fremde Einträge werden mit Position abgelehnt',
   const leer = detectAndParse('[]')
   assert.ok(!leer.ok && leer.kind === 'bundle')
   const ok = JSON.parse(exportTemplate(createContainer('a')))
-  // Textbaustein-Eintrag ohne gültige Hülle (Text gehört unter `snippet`): ganze Sammlung abgelehnt, mit Position
+  // Textvorlagen-Eintrag ohne gültige Hülle (Text gehört unter `snippet`): ganze Sammlung abgelehnt, mit Position
   const r = detectAndParse(JSON.stringify([ok, { schema: 'resqdocs-snippet', title: 'x', text: 'y' }]))
   assert.ok(!r.ok && r.kind === 'bundle')
-  assert.match(r.error, /Eintrag 2 von 2 \(Textbaustein\)/)
+  assert.match(r.error, /Eintrag 2 von 2 \(Textvorlage\)/)
 })
 
 test('exportTemplates: eine Vorlage im Einzelformat, mehrere als Sammlung - beides wieder importierbar', async () => {

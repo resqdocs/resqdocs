@@ -1,7 +1,7 @@
 {
   "name": "ResQDocs Vorlagen mit KI",
   "short_name": "Vorlagen mit KI",
-  "description": "ResQDocs-Protokoll-Vorlagen mit deinem eigenen KI-Assistenten erstellen: Prompt kopieren, in ChatGPT, Claude oder Gemini einfügen, Vorlage importieren. Ohne Login.",
+  "description": "ResQDocs-Protokollvorlagen mit deinem eigenen KI-Assistenten erstellen: Prompt kopieren, in ChatGPT, Claude oder Gemini einfügen, Protokollvorlage importieren. Ohne Login.",
   "lang": "de",
   "start_url": "/",
   "display": "browser",

@@ -1,5 +1,5 @@
-// snippetRepository.ts — Vertrag der Textbaustein-Bibliothek, unabhängig vom Speicher.
-// Die App hält ihre Textbausteine in der SQLite-Bibliothek (useBausteine), der Online-Editor in IndexedDB;
+// snippetRepository.ts — Vertrag der Textvorlagen-Bibliothek, unabhängig vom Speicher.
+// Die App hält ihre Textvorlagen in der SQLite-Bibliothek (useBausteine), der Online-Editor in IndexedDB;
 // beide liefern dieselbe Form. Memory-Variante für Tests und Web-Dev.
 
 export interface SnippetItem {
@@ -11,7 +11,7 @@ export interface SnippetItem {
 }
 
 export interface SnippetRepository {
-  /** Alle Textbausteine, älteste zuerst (Reihenfolge der Anlage). */
+  /** Alle Textvorlagen, älteste zuerst (Reihenfolge der Anlage). */
   loadAll(): Promise<SnippetItem[]>
   save(snippet: SnippetItem): Promise<void>
   remove(id: string): Promise<void>

@@ -1,13 +1,15 @@
 # App-Informationsarchitektur (S4)
 
-> **Stand der Begriffe (2026-11-23):** Die Tabs heißen in der App **Einsatz, Vorlagen
-> (früher „Protokolle"), Bausteine, Einstellungen**. Der Tab **Bausteine** enthält Textbausteine und
-> gespeicherte Abschnitte (vom 12.06. bis 03.07.2026 hieß er kurz „Textbausteine“). Die Ausgabe heißt
+> **Stand der Begriffe (2026-12-16):** Die App hat drei Tabs: **Einsatz, Vorlagen, Einstellungen**. Der
+> Tab **Vorlagen** enthält drei Gruppen: **Textvorlagen** (früher Textbausteine), **Protokollvorlagen**
+> (früher Vorlagen bzw. „Protokolle“) und **Protokollbausteine** (früher gespeicherte Abschnitte), oben ein
+> gemeinsames **Empfangen**. Den Tab **Bausteine** (bis 3.0.0 Build 51) gibt es nicht mehr. Die Ausgabe heißt
 > **Protokolltext**, die löschende Aktion im Einsatz **„Einsatz löschen“**. Verbindliche Begriffe:
 > `packages/protocol-core-ui/terms.ts`.
 >
-> Der Text unten ist die Spezifikation vom Juni 2026 und verwendet deren Namen: „Protokolle“ = Vorlagen,
-> „Kreator“ = Vorlagen-Tab bzw. Online-Editor, „Blöcke“ = Abschnitte bzw. gespeicherte Abschnitte,
+> Der Text unten ist die Spezifikation vom Juni 2026 und verwendet deren Namen: „Protokolle“ = Protokollvorlagen,
+> „Kreator“ = Vorlagen-Tab bzw. Online-Editor, „Blöcke“ = Abschnitte bzw. Protokollbausteine, „Bausteine“ (Tab)
+> = Gruppen Textvorlagen und Protokollbausteine im Tab Vorlagen,
 > „Sitzung zurücksetzen“ = „Einsatz löschen“.
 
 

@@ -29,7 +29,7 @@ test('Jedes modal-bottom-Fenster hat unten Abstand zur Systemleiste (safe-area-i
   assert.deepEqual(bad, [])
 })
 
-test('Neuer Textbaustein wird ins Bild geholt', () => {
+test('Neue Textvorlage wird ins Bild geholt', () => {
   const src = readFileSync(join(root, 'library/SnippetLibrarySection.vue'), 'utf8')
   const start = src.indexOf('async function addAndEdit')
   assert.match(src.slice(start, start + 900), /scrollIntoViewSoon\(editCardEl\.value\)/)

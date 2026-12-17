@@ -1,8 +1,9 @@
 import { useStorage } from '@/storage/useStorage'
-import { capacitorHttpAdapter } from '@/pico/httpAdapter'
+import { bridgeHttpAdapter } from '@/pico/bridgeTransport'
 import { createPicoClient } from '@/pico/picoClient'
 import type { OsMode } from '@/pico/picoTypes'
 import { haptic } from '@/shell/haptics'
+import { diagLog, errorCode } from '@/diagnostics/diag'
 
 /**
  * Einsatz-Send an die Pico-Bridge. Dünner Wrapper um die gekapselte Pico-Schicht
@@ -20,19 +21,34 @@ export interface PicoApiOptions {
 export function usePicoApi(options: PicoApiOptions = {}) {
   const storage = useStorage()
   const baseUrl = (): string => options.host ?? storage.settings.picoBaseUrl
-  const client = createPicoClient(capacitorHttpAdapter, baseUrl)
+  const client = createPicoClient(bridgeHttpAdapter(), baseUrl)
 
   /** Sendet den Text an die Bridge (USB-HID). Text nur transient im Body.
    * delayMs = Tippgeschwindigkeit (ms/Zeichen) aus den Einstellungen; fehlt → Firmware-Default. */
   async function typeText(text: string, os: OsMode = 'win_de', delayMs?: number): Promise<void> {
     // Rückmeldung für die Hand: gelungen bzw. fehlgeschlagen (Regler „Vibration“). Der Fehler geht unverändert
     // an die Aufrufstelle weiter.
+    const send = async (): Promise<void> => {
+      try {
+        await client.typeText({ text, os, delayMs })
+        haptic('sendOk')
+      } catch (err) {
+        haptic('sendFailed')
+        throw err
+      }
+    }
+    // Fehlerprotokoll (nur wenn eingeschaltet): Weg, Dauer, Ergebnis bzw. Fehlerkennung; nie der Text. Die Länge des
+    // Texts nur im erweiterten Fehlerprotokoll.
+    const started = Date.now()
+    const transport = storage.settings.bridgeTransport
     try {
-      await client.typeText({ text, os, delayMs })
-      haptic('sendOk')
+      await send()
+      diagLog('bridge', 'send', { ok: true, transport, ms: Date.now() - started })
     } catch (err) {
-      haptic('sendFailed')
+      diagLog('bridge', 'send', { ok: false, transport, code: errorCode(err), ms: Date.now() - started }, { lvl: 'warn' })
       throw err
+    } finally {
+      diagLog('bridge', 'sendSize', { chars: text.length, level: delayMs ?? 0 }, { extended: true })
     }
   }
 

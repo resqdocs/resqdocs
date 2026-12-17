@@ -91,7 +91,8 @@ test('multiSeparatorOf: fehlend, leer oder kein Text = Aufzählung; Zeilenumbruc
 test('multiFill: Trenner aus der Vorlage, Auswahl und „individuell“ folgen ihm', () => {
   const f: Field = { ...multiField, exclusiveOptions: [], multiSeparator: '; ' }
   const fill = multiFill(f, ['Giemen', 'Brummen', 'feinblasige RGs'])
-  assert.deepEqual(fill, { state: 'custom', value: 'Giemen; feinblasige RGs; Brummen', values: ['Giemen', 'feinblasige RGs', 'Brummen'] })
+  // Text in Listenreihenfolge, die Auswahl selbst in Klick-Reihenfolge gespeichert (ab 3.0.0)
+  assert.deepEqual(fill, { state: 'custom', value: 'Giemen; feinblasige RGs; Brummen', values: ['Giemen', 'Brummen', 'feinblasige RGs'] })
   assert.equal(individuellPrefill(f, fill), 'Giemen; feinblasige RGs; Brummen')
   // ohne Eigenschaft unverändert die Aufzählung
   assert.equal((multiFill({ ...f, multiSeparator: undefined }, ['Giemen', 'Brummen']) as { value: string }).value, 'Giemen und Brummen')

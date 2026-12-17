@@ -1,4 +1,5 @@
-// Wächter für die Kopfzeile: Marke und ein einziger Knopf (Einführung und Anleitung, Buch im getönten Kreis).
+// Wächter für die Kopfzeile: Marke und zwei Knöpfe im getönten Kreis: Fehler melden (Käfer, Maintainer 2026-12-11)
+// und Einführung und Anleitung (Buch). Den Käfer prüft diagnostics/fehlerMelden.test.ts im Einzelnen.
 // Die Verbindungs-Anzeige der Bridge und der Knopf-Text stehen dort nicht mehr: verbunden wird im Einsatz, der Text
 // für den Knopf an der Bridge liegt unter Einstellungen > Bridge.
 import { test } from 'node:test'
@@ -13,9 +14,10 @@ const header = app.slice(app.indexOf('<header'), app.indexOf('</header>'))
 const page = header.slice(header.indexOf('<div v-if="pageHeader"'), header.indexOf('<div v-else class="flex-1 px-3 py-2">'))
 const rest = header.replace(page, '')
 
-test('Kopfzeile auf der Startseite eines Tabs: nur die Marke und ein Knopf', () => {
+test('Kopfzeile auf der Startseite eines Tabs: nur die Marke und zwei Knöpfe (Käfer, Buch)', () => {
   assert.ok(page.length > 0, 'Titelzeile gefunden')
-  assert.equal((rest.match(/<button\b/g) ?? []).length, 1, 'genau ein Knopf')
+  assert.equal((rest.match(/<button\b/g) ?? []).length, 2, 'genau zwei Knöpfe')
+  assert.ok(rest.indexOf('data-header-bug') > 0 && rest.indexOf('data-header-bug') < rest.indexOf('data-header-guide'), 'Käfer links vom Buch')
   assert.match(rest, /brand\.svg/)
   assert.match(rest, /h-\[45px\]/, 'die Marke bleibt das Größte der Kopfzeile')
 })
@@ -32,7 +34,8 @@ test('Kopfzeile auf einer Unterseite: ‹ ohne Wort, daneben der Name der Seite,
 })
 
 test('der Knopf öffnet Einführung und Anleitung: Buch im getönten Kreis, ohne Text, 44-px-Tippfläche', () => {
-  const button = rest.slice(rest.indexOf('<button'), rest.indexOf('</button>'))
+  const at = rest.indexOf('data-header-guide')
+  const button = rest.slice(rest.lastIndexOf('<button', at), rest.indexOf('</button>', at))
   assert.match(button, /data-header-guide/)
   assert.match(button, /aria-label="Einführung und Anleitung"/)
   assert.match(button, /@click="reshowGuide"/)
@@ -47,7 +50,7 @@ test('keine Verbindungs-Anzeige und kein Knopf-Text in der Kopfzeile', () => {
   assert.doesNotMatch(markup, /Bridge|bg-error|bg-success|loading-spinner/)
   assert.doesNotMatch(app, /bridgeIndicator|requestButtonText/)
   // Der Text für den Knopf an der Bridge bleibt in den Einstellungen erreichbar.
-  assert.match(read('../components/settings/BridgeButtonTextSection.vue'), /requestButtonText\(\)/)
+  assert.match(read('../components/settings/bridge/BridgePage.vue'), /data-row-button-text @click="requestButtonText\(\)"/)
 })
 
 test('die Einführung nennt das Symbol, das es gibt', () => {

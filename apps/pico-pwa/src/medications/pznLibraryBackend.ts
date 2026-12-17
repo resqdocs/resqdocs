@@ -30,6 +30,10 @@ import {
   setNote as setNotePure,
   setStaerke as setStaerkePure,
   setWirkstoff as setWirkstoffPure,
+  setZusatz as setZusatzPure,
+  sanitizeBlutverduennung,
+  sanitizeDiabetes,
+  isMarked,
   sortEntries,
   upsertEntry,
   type ImportMode,
@@ -38,13 +42,13 @@ import {
   type PznLibrary,
 } from './pznLibrary.ts'
 import { toSuggestRegExp, pznDigits, queryHead } from './pznSuggest.ts'
+import type { PznPageOpts, PznSearchOpts, PznFilterOpts } from './pznLibrarySqliteRepository.ts'
 
-export interface PznPageOpts {
-  offset: number
-  limit: number
-  dir?: 'asc' | 'desc'
-  /** Nur Eintraege OHNE Wirkstaerke (Nachpflege-Arbeitsvorrat). */
-  missingStaerke?: boolean
+export type { PznPageOpts, PznSearchOpts, PznFilterOpts }
+
+/** Filter der Liste auf eine Eintragsliste anwenden (Web-Backend; das SQLite-Backend filtert per SQL). */
+export function applyFilter(rows: PznEntry[], f: PznFilterOpts): PznEntry[] {
+  return rows.filter((e) => (!f.missingStaerke || e.staerke === '') && (!f.marked || isMarked(e)) && (!f.category || e.category === f.category))
 }
 
 /** Async Persistenz der PZN-Bibliothek. Liste/Suche/Count laufen seitenweise. */
@@ -52,9 +56,10 @@ export interface PznLibraryBackend {
   ensureReady(): Promise<void>
   count(): Promise<number>
   countMissingStaerke(): Promise<number>
+  countMarked(): Promise<number>
   getEntry(pzn: string): Promise<PznEntry | null>
   page(opts: PznPageOpts): Promise<PznEntry[]>
-  search(query: string, opts: { offset: number; limit: number; missingStaerke?: boolean }): Promise<PznEntry[]>
+  search(query: string, opts: PznSearchOpts): Promise<PznEntry[]>
   /** Typeahead fuer das manuelle Medikamentenfeld: Infix + `*`, Fragmente ab 3 Zeichen. */
   suggest(query: string, limit: number): Promise<PznEntry[]>
   allSorted(): Promise<PznEntry[]>
@@ -64,6 +69,7 @@ export interface PznLibraryBackend {
   setLabel(pzn: string, label: string): Promise<void>
   setCategory(pzn: string, category: string): Promise<void>
   setNote(pzn: string, note: string): Promise<void>
+  setZusatz(pzn: string, z: { blutverduennung?: string; diabetes?: string }): Promise<void>
   remove(pzn: string): Promise<void>
   clear(): Promise<void>
   /** Import/Backfill: 'overwrite' = Import gewinnt, 'skip' = Duplikate überspringen. Nie Löschung. */
@@ -80,6 +86,9 @@ export interface PznLibraryBackend {
  * als EIN Preferences-JSON-Blob (wie bisher). Für Web ausreichend (kein Skalierungsfall);
  * nutzt die reine pznLibrary.ts-Logik, damit Verhalten 1:1 zum nativen Backend passt.
  */
+/** Gelesen gilt ein unbekannter Zusatz als „nein“ (wie die SQLite-Spalte mit Default ''). */
+const withZusatz = (e: PznEntry): PznEntry => ({ ...e, blutverduennung: e.blutverduennung ?? '', diabetes: e.diabetes ?? '' })
+
 export function createPreferencesPznBackend(adapter: KeyValueAdapter): PznLibraryBackend {
   let lib: PznLibrary = emptyLibrary()
   let loaded = false
@@ -104,17 +113,18 @@ export function createPreferencesPznBackend(adapter: KeyValueAdapter): PznLibrar
     async countMissingStaerke() {
       return listSorted(lib).filter((e) => e.staerke === '').length
     },
+    async countMarked() {
+      return listSorted(lib).filter(isMarked).length
+    },
     async getEntry(pzn) {
       return getEntryPure(lib, pzn)
     },
-    async page({ offset, limit, dir = 'asc', missingStaerke }) {
-      const base = sortEntries(listSorted(lib), 'pzn', dir)
-      const rows = missingStaerke ? base.filter((e) => e.staerke === '') : base
+    async page({ offset, limit, dir = 'asc', sort = 'pzn', ...filter }) {
+      const rows = applyFilter(sortEntries(listSorted(lib).map(withZusatz), sort, dir), filter)
       return rows.slice(offset, offset + limit)
     },
-    async search(query, { offset, limit, missingStaerke }) {
-      const base = filterEntries(listSorted(lib), query)
-      const rows = missingStaerke ? base.filter((e) => e.staerke === '') : base
+    async search(query, { offset, limit, sort = 'pzn', ...filter }) {
+      const rows = applyFilter(sortEntries(filterEntries(listSorted(lib).map(withZusatz), query), sort), filter)
       return rows.slice(offset, offset + limit)
     },
     async suggest(query, limit) {
@@ -140,10 +150,10 @@ export function createPreferencesPznBackend(adapter: KeyValueAdapter): PznLibrar
       return hits.slice(0, limit)
     },
     async allSorted() {
-      return listSorted(lib)
+      return listSorted(lib).map(withZusatz)
     },
     async setEntry(pzn, data) {
-      lib = upsertEntry(lib, pzn, { wirkstoff: data.wirkstoff, staerke: data.staerke, label: data.label, category: data.category, note: data.note })
+      lib = upsertEntry(lib, pzn, { wirkstoff: data.wirkstoff, staerke: data.staerke, label: data.label, category: data.category, note: data.note, blutverduennung: data.blutverduennung ?? '', diabetes: data.diabetes ?? '' })
       await persist()
     },
     async setWirkstoff(pzn, wirkstoff) {
@@ -166,6 +176,10 @@ export function createPreferencesPznBackend(adapter: KeyValueAdapter): PznLibrar
       lib = setNotePure(lib, pzn, note)
       await persist()
     },
+    async setZusatz(pzn, z) {
+      lib = setZusatzPure(lib, pzn, z)
+      await persist()
+    },
     async remove(pzn) {
       lib = removePzn(lib, pzn)
       await persist()
@@ -183,12 +197,16 @@ export function createPreferencesPznBackend(adapter: KeyValueAdapter): PznLibrar
         const norm = normalizePzn(e.pzn)
         i++
         if (norm && !(mode === 'skip' && norm in next)) {
+          // Zusatz unbekannt (ältere Datei): vorhandene Markierung bleibt, sonst „nein“.
+          const vorher = next[norm]
           next[norm] = {
             wirkstoff: sanitizeWirkstoff(e.wirkstoff),
             staerke: sanitizeStaerke(e.staerke),
             label: sanitizeLabel(e.label),
             category: sanitizeCategory(e.category),
             note: sanitizeNote(e.note),
+            blutverduennung: e.blutverduennung !== undefined ? sanitizeBlutverduennung(e.blutverduennung) : (vorher?.blutverduennung ?? ''),
+            diabetes: e.diabetes !== undefined ? sanitizeDiabetes(e.diabetes) : (vorher?.diabetes ?? ''),
           }
         }
         if (i % 500 === 0) onProgress?.(i, entries.length)

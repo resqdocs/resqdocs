@@ -244,11 +244,11 @@ test('Migration v1->v2: alter String-Wert wird zu { label, "", "" }', () => {
   assert.equal(e.note, '')
 })
 
-test('exportLibrary: kompakt (String) nur bei reiner Bezeichnung, sonst Objekt (inkl. Wirkstoff); version 2', () => {
+test('exportLibrary: kompakt (String) nur bei reiner Bezeichnung, sonst Objekt (inkl. Wirkstoff); Format 3 (seit Zusatz im Medikationsplan)', () => {
   let lib = addPzn(emptyLibrary(), '12345678', 'NurName')
   lib = upsertEntry(lib, '00524306', { wirkstoff: 'Naloxon', label: 'Narcanti', category: 'Antidot', note: 'Opioid-Antagonist' })
   const ex = exportLibrary(lib)
-  assert.equal(ex.version, 2)
+  assert.equal(ex.version, 3)
   assert.equal(ex.entries['12345678'], 'NurName') // nur Bezeichnung → kompakt
   assert.deepEqual(ex.entries['00524306'], { wirkstoff: 'Naloxon', staerke: '', label: 'Narcanti', category: 'Antidot', note: 'Opioid-Antagonist' })
 })
@@ -359,4 +359,82 @@ test('Normalisierung beim Lookup: 6-/7-stellige Eingabe matcht den 8-stelligen K
 test('Datensparsamkeit/Quelltext: kein Logging, kein Netz, kein direkter Web-Storage', () => {
   const src = readFileSync(new URL('./pznLibrary.ts', import.meta.url), 'utf8')
   assert.ok(!/console\.|localStorage\.|sessionStorage\.|indexedDB\.|fetch\(|XMLHttpRequest/.test(src))
+})
+
+// --- Zusatz im Medikationsplan (Blutverdünnung/Diabetes) -------------------------------------------------------
+import { setZusatz, isMarked, EXPORT_VERSION, upsertEntry as upsertZ, sortEntries as sortZ, getEntry as getEntryZ } from './pznLibrary.ts'
+
+test('Zusatz: ältere Bibliothek ohne Feld lädt vollständig, Zusatz gilt als nein', () => {
+  // Gespeicherter Stand einer älteren App (Format 2), Objekt- und Kurzform
+  const alt = parseImport({ version: 2, entries: { '00000001': { wirkstoff: 'Apixaban', staerke: '5 mg', label: 'Eliquis', category: 'Antikoagulans', note: '' }, '00000002': 'Nur Name' } })!
+  const e = getEntryZ(alt, '00000001')!
+  assert.equal(e.wirkstoff, 'Apixaban')
+  assert.equal(e.category, 'Antikoagulans', 'Kategorie unverändert')
+  assert.equal(e.blutverduennung, '')
+  assert.equal(e.diabetes, '')
+  assert.equal(isMarked(e), false)
+  assert.equal(getEntryZ(alt, '00000002')!.label, 'Nur Name')
+})
+
+test('Zusatz: Export Format 3, nur gesetzte Angaben, Round-Trip, unbekannte Werte fallen weg', () => {
+  let lib = upsertZ(emptyLibrary(), '00000001', { wirkstoff: 'Apixaban', blutverduennung: 'noak' })
+  lib = upsertZ(lib, '00000002', { label: 'Lantus', diabetes: 'insulin' })
+  lib = upsertZ(lib, '00000003', { label: 'Nur Name' })
+  lib = upsertZ(lib, '00000004', { label: 'Falsch', blutverduennung: 'Heparin', diabetes: 'ja' })
+  const out = exportLibrary(lib)
+  assert.equal(out.version, EXPORT_VERSION)
+  assert.equal(out.version, 3)
+  assert.deepEqual(Object.keys(out).sort(), ['entries', 'version'], 'keine weiteren Metadaten')
+  assert.deepEqual(out.entries['00000001'], { wirkstoff: 'Apixaban', staerke: '', label: '', category: '', note: '', blutverduennung: 'noak' })
+  assert.deepEqual(out.entries['00000002'], { wirkstoff: '', staerke: '', label: 'Lantus', category: '', note: '', diabetes: 'insulin' })
+  assert.equal(out.entries['00000003'], 'Nur Name', 'Kurzform bleibt')
+  assert.equal(out.entries['00000004'], 'Falsch', 'unbekannte Werte = nein')
+  const back = parseImport(JSON.parse(JSON.stringify(out)))!
+  assert.deepEqual(exportLibrary(back), out)
+  assert.equal(getEntryZ(back, '00000003')!.blutverduennung, '')
+})
+
+test('Zusatz: Import einer älteren Datei lässt Markierungen stehen, auch „Aus der Datei übernehmen“; neue Datei setzt sie', () => {
+  let lib = upsertZ(emptyLibrary(), '00000001', { wirkstoff: 'Apixaban', blutverduennung: 'noak' })
+  lib = upsertZ(lib, '00000002', { wirkstoff: 'Insulin', diabetes: 'insulin' })
+  const alt = parseImport({ version: 2, entries: { '00000001': { wirkstoff: 'Apixaban', staerke: '5 mg', label: '', category: '', note: '' }, '00000002': 'Lantus', '00000009': 'Neu' } })!
+  for (const mode of ['overwrite', 'skip'] as const) {
+    const m = importMerge(lib, alt, mode)
+    assert.equal(getEntryZ(m, '00000001')!.blutverduennung, 'noak', mode)
+    assert.equal(getEntryZ(m, '00000002')!.diabetes, 'insulin', mode)
+    assert.equal(getEntryZ(m, '00000009')!.blutverduennung, '', mode)
+  }
+  assert.equal(getEntryZ(importMerge(lib, alt, 'overwrite'), '00000001')!.staerke, '5 mg', 'übrige Werte aus der Datei')
+  // ältere App liest Format 3: nur entries, unbekannte Felder ignoriert (toEntryData liest feste Felder)
+  const neu = parseImport({ version: 3, entries: { '00000001': { wirkstoff: 'Apixaban', staerke: '', label: '', category: '', note: '' } } })!
+  assert.equal(getEntryZ(importMerge(lib, neu, 'overwrite'), '00000001')!.blutverduennung, '', 'Format 3 ohne Angabe heißt nein')
+  assert.equal(getEntryZ(importMerge(lib, neu, 'skip'), '00000001')!.blutverduennung, 'noak', 'meine behalten')
+})
+
+test('Zusatz: setZusatz ändert nur Angegebenes; Transfer (addPzn) lässt ihn stehen; Kategorie bleibt eigenes Feld', () => {
+  let lib = upsertZ(emptyLibrary(), '00000001', { wirkstoff: 'ASS', category: 'Analgetikum (Nicht-Opioid)' })
+  lib = setZusatz(lib, '00000001', { blutverduennung: 'thrombozytenhemmer' })
+  lib = setZusatz(lib, '00000001', { diabetes: 'antidiabetikum' })
+  lib = addPzn(lib, '00000001', 'Anderer Name', '100 mg')
+  const e = getEntryZ(lib, '00000001')!
+  assert.equal(e.blutverduennung, 'thrombozytenhemmer')
+  assert.equal(e.diabetes, 'antidiabetikum')
+  assert.equal(e.category, 'Analgetikum (Nicht-Opioid)')
+  assert.equal(setZusatz(lib, '99999999', { diabetes: 'insulin' }), lib, 'unbekannte PZN: nichts')
+  assert.deepEqual(sortZ([{ ...e, pzn: '2', wirkstoff: '' , label: 'b' }, { ...e, pzn: '1', wirkstoff: 'A' }], 'name').map((x) => x.pzn), ['1', '2'])
+})
+
+test('Zusatz: „heparin“ aus einer Datei setzt die Markierung, ein unbekannter Wert wird zu nein (Format bleibt 3)', () => {
+  const datei = parseImport({
+    version: 3,
+    entries: {
+      '00000011': { wirkstoff: 'Enoxaparin', staerke: '40 mg', label: '', category: '', note: '', blutverduennung: 'heparin' },
+      '00000012': { wirkstoff: 'X', staerke: '', label: '', category: '', note: '', blutverduennung: 'marcumar' },
+    },
+  })!
+  const lib = importMerge(emptyLibrary(), datei, 'overwrite')
+  assert.equal(getEntryZ(lib, '00000011')!.blutverduennung, 'heparin')
+  assert.equal(isMarked(getEntryZ(lib, '00000011')!), true)
+  assert.equal(getEntryZ(lib, '00000012')!.blutverduennung, '')
+  assert.equal(EXPORT_VERSION, 3)
 })

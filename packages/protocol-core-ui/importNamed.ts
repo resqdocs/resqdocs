@@ -1,7 +1,7 @@
-// importNamed.ts — gewählte gespeicherte Abschnitte und Textbausteine einer Sammlung übernehmen (App und Editor).
+// importNamed.ts — gewählte Protokollbausteine und Textvorlagen einer Sammlung übernehmen (App und Editor).
 // Plan nach den Regeln von namedImport.planNamedImport (wie bei Vorlagen); hier nur das Ausführen in die
 // jeweilige Bibliothek. Die Bibliotheken kommen als Parameter (Abschnitte: useBlockLibrary in App und Editor;
-// Textbausteine: App useBausteine, Editor useSnippetLibrary), damit die Datei ohne Vue im Node-Test läuft.
+// Textvorlagen: App useBausteine, Editor useSnippetLibrary), damit die Datei ohne Vue im Node-Test läuft.
 import type { Container } from '@resqdocs/protocol-core/model'
 import type { SnippetPayload } from '@resqdocs/protocol-core/snippetIO'
 import { planNamedImport, type NamedChoice } from '@resqdocs/protocol-core/namedImport'
@@ -67,12 +67,12 @@ export async function importSnippetsWithChoices(choices: readonly NamedChoice<Sn
   return { added, overwritten, renamed, failed }
 }
 
-/** Ergebnis für die Meldung: „2 Vorlagen, 1 gespeicherter Abschnitt übernommen. 1 vorhandener ersetzt. …“ */
-export function importMessage(r: { /** übernommene Vorlagen inkl. ersetzter */ trees: number; blocks: NamedImportResult | null; snippets: NamedImportResult | null; treesOverwritten: number; treesRenamed: number }): string {
+/** Ergebnis für die Meldung: „2 Vorlagen, 1 Protokollbaustein übernommen. 1 vorhandener ersetzt. …“ */
+export function importMessage(r: { /** übernommene Protokollvorlagen inkl. ersetzter */ trees: number; blocks: NamedImportResult | null; snippets: NamedImportResult | null; treesOverwritten: number; treesRenamed: number }): string {
   const teil = (n: number, eins: string, viele: string): string => (n ? `${n} ${n === 1 ? eins : viele}` : '')
   const b = r.blocks, s = r.snippets
   // übernommen = neu angelegt oder ersetzt (wie bisher bei Vorlagen); Ersetztes wird zusätzlich genannt
-  const neu = [teil(r.trees, 'Vorlage', 'Vorlagen'), teil((b?.added ?? 0) + (b?.overwritten ?? 0), 'gespeicherter Abschnitt', 'gespeicherte Abschnitte'), teil((s?.added ?? 0) + (s?.overwritten ?? 0), 'Textbaustein', 'Textbausteine')].filter(Boolean)
+  const neu = [teil(r.trees, 'Protokollvorlage', 'Protokollvorlagen'), teil((b?.added ?? 0) + (b?.overwritten ?? 0), 'Protokollbaustein', 'Protokollbausteine'), teil((s?.added ?? 0) + (s?.overwritten ?? 0), 'Textvorlage', 'Textvorlagen')].filter(Boolean)
   const ersetzt = r.treesOverwritten + (b?.overwritten ?? 0) + (s?.overwritten ?? 0)
   const umbenannt = r.treesRenamed + (b?.renamed ?? 0) + (s?.renamed ?? 0)
   const fehler = [...(b?.failed ?? []), ...(s?.failed ?? [])]

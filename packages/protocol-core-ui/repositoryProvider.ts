@@ -21,7 +21,7 @@ let degradedReason: string | null = null
 export function configureRepositories(opts: {
   protocol?: () => Promise<ProtocolRepository>
   block?: () => Promise<BlockRepository>
-  /** Textbausteine (Online-Editor: IndexedDB). Die App führt ihre Textbausteine in der SQLite-Bibliothek. */
+  /** Textvorlagen (Online-Editor: IndexedDB). Die App führt ihre Textvorlagen in der SQLite-Bibliothek. */
   snippet?: () => Promise<SnippetRepository>
   mode?: LibraryMode
 }): void {
@@ -60,7 +60,7 @@ export function resolveBlockRepository(): Promise<BlockRepository> {
   return (blockFactory ?? (async () => createMemoryBlockRepository()))()
 }
 
-/** Textbaustein-Repository aufloesen; ohne Host-Verdrahtung: Memory-Variante. */
+/** Textvorlagen-Repository aufloesen; ohne Host-Verdrahtung: Memory-Variante. */
 export function resolveSnippetRepository(): Promise<SnippetRepository> {
   return (snippetFactory ?? (async () => createMemorySnippetRepository()))()
 }

@@ -70,10 +70,10 @@ test('ältere App: Hinweis nennt Funktion, Version und die eigene Version; aktue
   const r = detectAndParse(exportTemplate(mehrfach, fv))
   assert.ok(r.ok && r.kind === 'protocol')
   const alt = importNotice({ appVersion: '1.3.0', needs: r.needs, roots: [r.tree], knownKinds: FUNCTION_KINDS })!
-  assert.match(alt, /^Diese Vorlage nutzt Funktionen, die es erst in einer neueren App-Version gibt: /)
+  assert.match(alt, /^Diese Protokollvorlage nutzt Funktionen, die es erst in einer neueren App-Version gibt: /)
   assert.ok(alt.includes(`${name('multiple', 'field')} (ab ${since('multiple', 'field')})`))
   assert.ok(alt.includes('Du hast Version 1.3.0.'))
-  assert.match(alt, /Du kannst die Vorlage trotzdem übernehmen\./)
+  assert.match(alt, /Du kannst die Protokollvorlage trotzdem übernehmen\./)
   assert.equal(importNotice({ appVersion: '99.0.0', needs: r.needs, roots: [r.tree], knownKinds: FUNCTION_KINDS }), null)
   assert.equal(importNotice({ appVersion: since('exclusiveOptions', 'field'), needs: r.needs, roots: [r.tree], knownKinds: FUNCTION_KINDS }), null)
   assert.equal(importNotice({ appVersion: '1.0.0', roots: [schlicht], knownKinds: FUNCTION_KINDS }), null)
@@ -83,14 +83,14 @@ test('ohne Vermerk: unbekannte Eigenschaften und Funktionsarten werden gemeldet'
   const fremd = vorlage([{ type: 'field', id: 'f', title: 'A', zukunft: true }, { type: 'function', id: 'x', title: 'X', functionKind: 'morgen', neu: 1 }])
   assert.deepEqual(unknownParts([fremd], FUNCTION_KINDS), { props: ['neu', 'zukunft'], kinds: ['morgen'] })
   const text = importNotice({ appVersion: '2.2.0', roots: [fremd], knownKinds: FUNCTION_KINDS })!
-  assert.match(text, /^Diese App-Version kennt nicht: Funktion „morgen“, „neu“, „zukunft“\. Du kannst die Vorlage trotzdem übernehmen\./)
+  assert.match(text, /^Diese App-Version kennt nicht: Funktion „morgen“, „neu“, „zukunft“\. Du kannst die Protokollvorlage trotzdem übernehmen\./)
 })
 
 test('was der Vermerk schon benennt, steht nicht noch einmal als unbekannt da', () => {
   const fremd = vorlage([{ type: 'field', id: 'f', title: 'A', zukunft: true, sonst: 1 }, { type: 'function', id: 'x', title: 'X', functionKind: 'morgen' }])
   const needs = parseNeeds({ features: [{ key: 'zukunft', name: 'Zukunftsfeld', since: '9.0.0' }, { key: 'function:morgen', name: 'Morgen-Rechner', since: '9.1.0' }] })
   const text = importNotice({ appVersion: '2.2.0', needs, roots: [fremd, schlicht], knownKinds: FUNCTION_KINDS })!
-  assert.match(text, /^Diese Vorlagen nutzen Funktionen, .*: Zukunftsfeld \(ab 9\.0\.0\), Morgen-Rechner \(ab 9\.1\.0\)\. Du hast Version 2\.2\.0\. Außerdem unbekannt: „sonst“\. Du kannst die Vorlagen trotzdem übernehmen\./)
+  assert.match(text, /^Diese Protokollvorlagen nutzen Funktionen, .*: Zukunftsfeld \(ab 9\.0\.0\), Morgen-Rechner \(ab 9\.1\.0\)\. Du hast Version 2\.2\.0\. Außerdem unbekannt: „sonst“\. Du kannst die Protokollvorlagen trotzdem übernehmen\./)
 })
 
 test('Sammlung: Vermerke der Vorlagen werden zusammengeführt, mehrere Vorlagen als Liste behalten ihn je Eintrag', () => {
@@ -115,4 +115,67 @@ test('die Vorlagen im Repo enthalten nichts, was diese App nicht kennt', () => {
     assert.ok(r.ok, file)
     assert.deepEqual(unknownParts([r.tree], FUNCTION_KINDS), { props: [], kinds: [] }, file)
   }
+})
+
+test('verneinte und „individuell“-Bedingungen zählen als neuere Funktion (Code-Review 2026-12-08)', async () => {
+  const { templateNeeds } = await import('./templateNeeds.ts')
+  const fv = JSON.parse((await import('node:fs')).readFileSync(new URL('../../ai-docs/feature-versions.json', import.meta.url), 'utf8'))
+  const mk = (cond: Record<string, unknown>) => ({ type: 'container', id: 'r', children: [
+    { type: 'field', id: 'q', options: ['a', 'b'] },
+    { type: 'field', id: 'z', defaultExcluded: true, dependsOn: { conditions: [{ fieldId: 'q', ...cond }] } },
+  ] }) as never
+  const keys = (cond: Record<string, unknown>) => (templateNeeds(fv, [mk(cond)])?.features ?? []).map((f) => f.key)
+  assert.ok(keys({ options: [], notOptions: ['a'] }).includes('dependsOn.conditions[].notOptions'))
+  assert.ok(keys({ options: [], custom: true }).includes('dependsOn.conditions[].custom'))
+  assert.ok(!keys({ options: ['a'] }).some((k) => k.includes('[]')), 'normale Bedingung bleibt ohne neuen Vermerk')
+})
+
+test('Zusatz zum Plan: Schalter, Bezeichnung und Stelle verlangen App 3.0.0; Standard (vor dem Plan, „Zusatz“) wird nicht gespeichert', () => {
+  const root = (config: object): Container => ({ type: 'container', id: 'r', children: [{ type: 'function', id: 'm', functionKind: 'medikamentenplan', config }] }) as Container
+  const keys = (config: object): string[] => (templateNeeds(fv, [root(config)])?.features ?? []).filter((f) => f.since === '3.0.0').map((f) => f.key).sort()
+  assert.deepEqual(keys({ zusatzDiabetes: true, zusatzLabel: 'CAVE', zusatzPosition: 'after' }), ['config.zusatzDiabetes', 'config.zusatzLabel', 'config.zusatzPosition'])
+  assert.deepEqual(keys({ zusatzBlutverduennung: true }), ['config.zusatzBlutverduennung'])
+  assert.equal(templateNeeds(fv, [root({ zusatzLabel: '' })]), null, 'leere Bezeichnung ändert für ältere Apps nichts')
+})
+
+test('Startet ohne Auswahl bei Einzelauswahl verlangt App 3.0.0, bei Mehrfachauswahl bleibt es bei 1.6.0', () => {
+  const einzel = vorlage([{ type: 'field', id: 'e', title: 'Einwilligung', options: ['ja', 'nein'], defaultEmpty: true, required: true }])
+  const mehr = vorlage([{ type: 'field', id: 'm', title: 'Codes', options: ['A', 'B'], multiple: true, defaultEmpty: true }])
+  const n = templateNeeds(fv, [einzel])!
+  assert.equal(n.app, '3.0.0')
+  assert.deepEqual(n.features.filter((f) => f.key === 'defaultEmpty').map((f) => f.since).sort(), ['1.6.0', '3.0.0'])
+  assert.equal(n.features.find((f) => f.since === '3.0.0')!.name, 'Einzelauswahl ohne Vorauswahl')
+  assert.deepEqual(templateNeeds(fv, [mehr])!.features.filter((f) => f.key === 'defaultEmpty').map((f) => f.since), ['1.6.0'])
+  // Eine App vor 3.0.0 kennt defaultEmpty, würde aber die erste Option vorauswählen: der Vermerk sagt es beim Import.
+  const r = detectAndParse(exportTemplate(einzel, fv))
+  assert.ok(r.ok && r.kind === 'protocol')
+  const alt = importNotice({ appVersion: '2.6.0', needs: r.needs, roots: [r.tree], knownKinds: FUNCTION_KINDS })!
+  assert.ok(alt.includes('Einzelauswahl ohne Vorauswahl (ab 3.0.0)'), alt)
+  assert.equal(importNotice({ appVersion: '3.0.0', needs: r.needs, roots: [r.tree], knownKinds: FUNCTION_KINDS }), null)
+})
+
+test('Reihenfolge wie angeklickt und „immer vorn“ verlangen App 3.0.0', () => {
+  const ekg = (extra: Record<string, unknown>) => vorlage([{ type: 'field', id: 'e', title: 'EKG', options: ['SR', 'Brady', 'VHF'], multiple: true, ...extra }])
+  const n = templateNeeds(fv, [ekg({ selectionOrder: 'clicked', pinnedOptions: ['VHF'] })])!
+  assert.equal(n.app, '3.0.0')
+  assert.deepEqual(n.features.filter((f) => f.since === '3.0.0').map((f) => f.name).sort(), ['Optionen immer vorn', 'Reihenfolge wie angeklickt'])
+  assert.deepEqual(templateNeeds(fv, [ekg({ pinnedOptions: [] })]), templateNeeds(fv, [ekg({})]), 'leere Liste ändert für ältere Apps nichts')
+  const r = detectAndParse(exportTemplate(ekg({ selectionOrder: 'clicked' }), fv))
+  assert.ok(r.ok && r.kind === 'protocol')
+  const alt = importNotice({ appVersion: '2.6.0', needs: r.needs, roots: [r.tree], knownKinds: FUNCTION_KINDS })!
+  assert.ok(alt.includes('Reihenfolge wie angeklickt (ab 3.0.0)'), alt)
+  assert.equal(importNotice({ appVersion: '3.0.0', needs: r.needs, roots: [r.tree], knownKinds: FUNCTION_KINDS }), null)
+})
+
+test('Abschnitt „Inline“ und „Kein Trenner davor“: Grundbestand seit 1.0.0, kein Vermerk, Export und Import behalten beides', () => {
+  const tpl = vorlage([
+    { type: 'field', id: 'p', title: 'Puls', default: '80' },
+    { type: 'container', id: 's', inline: true, noSeparatorBefore: true, children: [{ type: 'field', id: 'q', title: 'Qualität', options: ['rhythmisch', 'kräftig'] }] },
+  ])
+  assert.equal(templateNeeds(fv, [tpl]), null) // (Mehrfachauswahl selbst hätte ihren eigenen Vermerk, ab 1.4.0)
+  assert.equal(exportTemplate(tpl, fv), exportTemplate(tpl))
+  const back = parseTemplate(exportTemplate(tpl, fv))
+  assert.ok(back.ok)
+  if (back.ok) assert.deepEqual(back.tree, tpl)
+  assert.deepEqual(unknownParts([tpl], FUNCTION_KINDS), { props: [], kinds: [] })
 })

@@ -20,6 +20,12 @@ import ContainerTreeNode from '@resqdocs/protocol-core-ui/components/ContainerTr
 import ContainerProperties from '@resqdocs/protocol-core-ui/components/ContainerProperties.vue'
 import ContainerPreview from '@resqdocs/protocol-core-ui/components/ContainerPreview.vue'
 import LibraryBar from './LibraryBar.vue'
+import LibraryGroup from '@/components/library/LibraryGroup.vue'
+import SnippetLibrarySection from '@/components/library/SnippetLibrarySection.vue'
+import BlockLibrarySection from '@/components/library/BlockLibrarySection.vue'
+import { gruppeOffen } from '@/components/library/vorlagenGruppen'
+import { useBausteine } from '@/composables/useBausteine'
+import { INFO, VORLAGEN_TAB_TEXT as VT } from '@resqdocs/protocol-core-ui/terms'
 import SaveStatusBadge from './SaveStatusBadge.vue'
 import AiToolNotice from './AiToolNotice.vue'
 import SnippetPicker from '@resqdocs/protocol-core-ui/components/SnippetPicker.vue'
@@ -28,6 +34,7 @@ import { registerSubpage } from '@/shell/back'
 import { scrollTabToTop, tabScroller } from '@/shell/tabScroll'
 import { incomingOpen } from '@/composables/useIncomingOpen'
 import { nodeLabel, templateLabel } from '@resqdocs/protocol-core-ui/nodeLabel'
+import { snippetClozeNotice } from '@resqdocs/protocol-core/snippetGaps'
 
 const tree = useProtocolTree()
 const caseValues = useCaseValues()
@@ -80,6 +87,30 @@ function backToList(): void {
 watch(incomingOpen, (item) => {
   if (item) screen.value = 'liste'
 })
+
+// Tab Vorlagen mit drei Gruppen (Maintainer 2026-12-16): Textvorlagen und Protokollbausteine aus dem früheren Tab
+// Bausteine stehen jetzt hier. Ihre Listen lädt der Tab beim Einhängen (vorher BausteineTab).
+const libraryBar = ref<InstanceType<typeof LibraryBar> | null>(null)
+const protocolCount = computed(() => tree.protocols.value.length)
+const bausteine = useBausteine()
+onMounted(() => {
+  bausteine.reload().catch((err) => console.error('Textvorlagen laden fehlgeschlagen:', err))
+  blocks.reload().catch((err) => console.error('Protokollbausteine laden fehlgeschlagen:', err))
+})
+// Tablet (ab lg): Liste und Editor stehen untereinander. Nach dem Antippen einer Protokollvorlage springt die Ansicht
+// zum Editor, sonst ändert er sich außerhalb des Bildes (Review Build 52).
+const editorStart = ref<HTMLElement | null>(null)
+function scrollToEditor(): void {
+  void nextTick(() => editorStart.value?.scrollIntoView({ block: 'start' }))
+}
+// Kommt eine Textvorlage oder ein Protokollbaustein dazu (Empfangen, Import, „Als Protokollbaustein speichern“), klappt
+// ihre Gruppe auf: Sonst änderte sich nur die Zahl am zugeklappten Kopf (Review Build 52). Nicht beim ersten Laden.
+watch(() => bausteine.snippets.value.length, (n, old) => { if (bausteine.loaded.value && n > old) gruppeOffen.text = true }, { flush: 'sync' })
+watch(() => blocks.blocks.value.length, (n, old) => { if (blocks.loaded.value && n > old) gruppeOffen.block = true }, { flush: 'sync' })
+/** Ein gemeinsames „Empfangen“ für alle drei Arten (TemplateIO sortiert selbst ein). */
+function receive(): void {
+  void libraryBar.value?.receiveNewTemplate()
+}
 onUnmounted(registerSubpage('protokolle', () => !isLg.value && screen.value === 'vorlage', backToList, () => ({ title: templateLabel(root.value), backLabel: 'Zurück zu den Vorlagen' })))
 // „Zurück“ (Android): aus Eigenschaften oder Vorschau zurück in den Aufbau, erst danach zur Liste. Nur am Handy, wo
 // immer eine der drei Ansichten allein zu sehen ist; ab lg stehen alle nebeneinander, dort gibt es nichts zu schließen.
@@ -118,6 +149,14 @@ function showRemoved(label: string, inside: number): void {
   removedNote.value = { label, inside }
   removedAt = tree.protocols.value
   removedTimer = window.setTimeout(hideRemoved, REMOVED_NOTE_MS)
+}
+// Kurze Meldung ohne Knopf an derselben Stelle (Textvorlage mit Lücken wurde zum Lückentext).
+const infoNote = ref<string | null>(null)
+let infoTimer: number | undefined
+function showInfo(message: string): void {
+  window.clearTimeout(infoTimer)
+  infoNote.value = message
+  infoTimer = window.setTimeout(() => (infoNote.value = null), REMOVED_NOTE_MS)
 }
 // Jede weitere Änderung am Baum nimmt die Meldung weg: „Rückgängig“ gälte sonst dem neueren Schritt.
 watch(tree.protocols, (v) => {
@@ -189,11 +228,15 @@ const api: TreeEditorApi = {
     selectedId.value = childId
     view.value = 'eigenschaften'
   },
-  insertSnippet(parentId, text) {
+  insertSnippet(parentId, text, title) {
     let childId = ''
-    change(null, () => (childId = tree.insertSnippet(parentId, text).id))
+    change(null, () => (childId = tree.insertSnippet(parentId, text, title).id))
     selectedId.value = childId
     view.value = 'eigenschaften'
+    // Mit Lücken wurde daraus ein Lückentext: kurz sagen, was entstanden ist.
+    const node = findNode(root.value, childId)
+    const notice = node && node.type !== 'function' ? snippetClozeNotice(node) : null
+    if (notice) showInfo(notice)
   },
   insertBlock(parentId, block) {
     let childId = ''
@@ -204,12 +247,12 @@ const api: TreeEditorApi = {
   async saveContainerAsBaustein(id) {
     const live = findNode(root.value, id)
     if (!live || live.type !== 'container' || id === root.value.id) {
-      return { ok: false, error: 'Nur ein Abschnitt lässt sich für andere Vorlagen speichern, nicht die ganze Vorlage.' }
+      return { ok: false, error: 'Nur ein Abschnitt lässt sich als Protokollbaustein speichern, nicht die ganze Protokollvorlage.' }
     }
     // toRaw + JSON-Klon: entproxyt den reaktiven Baum (structuredClone wuerfe DataCloneError) und
     // entkoppelt den Baustein von der Vorlage - spaetere Editor-Aenderungen wirken nicht zurueck.
     const copy = JSON.parse(JSON.stringify(toRaw(live))) as Container
-    return blocks.addBausteinFromContainer(copy, live.title ?? 'Abschnitt')
+    return blocks.addBausteinFromContainer(copy, live.title ?? 'Protokollbaustein')
   },
   remove(id) {
     if (id === root.value.id) return
@@ -286,13 +329,54 @@ provide(snippetPickerKey, SnippetPicker)
   <div class="flex flex-col gap-3">
     <!-- Vorlagen-Bibliothek: auswaehlen/anlegen/umbenennen/duplizieren/loeschen + Save-Status -->
     <!-- v-show statt v-if: Die Liste nimmt auch eingehende Links und Dateien an und muss dafür eingehängt bleiben. -->
-    <LibraryBar v-show="showList" :navigate="!isLg" @open="openTemplate" />
+    <!-- Liste: drei Gruppen untereinander (Textvorlagen, Protokollvorlagen, Protokollbausteine), oben ein Empfangen.
+         v-show statt v-if: Die Liste nimmt auch eingehende Links und Dateien an und muss dafür eingehängt bleiben. -->
+    <div v-show="showList" class="space-y-3" data-vorlagen-liste>
+      <div>
+        <h2 class="text-[22px] font-bold">{{ VT.title }}</h2>
+        <p class="text-[15px] text-base-content/75">{{ VT.intro }}</p>
+      </div>
+      <button type="button" class="card flex min-h-14 w-full flex-row items-center gap-3 bg-base-100 px-4 py-3 text-left shadow" data-vorlagen-empfangen @click="receive">
+        <svg class="size-6 shrink-0 text-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.75 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0 1 3.75 9.375v-4.5ZM3.75 14.625c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5a1.125 1.125 0 0 1-1.125-1.125v-4.5ZM13.5 4.875c0-.621.504-1.125 1.125-1.125h4.5c.621 0 1.125.504 1.125 1.125v4.5c0 .621-.504 1.125-1.125 1.125h-4.5A1.125 1.125 0 0 1 13.5 9.375v-4.5Z" /><path d="M6.75 6.75h.75v.75h-.75v-.75ZM6.75 16.5h.75v.75h-.75v-.75ZM16.5 6.75h.75v.75h-.75v-.75ZM13.5 13.5h.75v.75h-.75v-.75ZM13.5 19.5h.75v.75h-.75v-.75ZM19.5 13.5h.75v.75h-.75v-.75ZM19.5 19.5h.75v.75h-.75v-.75ZM16.5 16.5h.75v.75h-.75v-.75Z" /></svg>
+        <span class="min-w-0 flex-1">
+          <span class="block font-semibold">{{ VT.receive }}</span>
+          <span class="block text-sm text-base-content/75">{{ VT.receiveSub }}</span>
+        </span>
+      </button>
 
-    <!-- KI-Empfehlung fuer die erste Vorlage (einmalig wegklickbar) -->
-    <AiToolNotice v-show="showList" />
+      <LibraryGroup v-model:open="gruppeOffen.text" group="text" :title="VT.groups.text.title" :count="bausteine.snippets.value.length" :info="INFO.snippets">
+        <SnippetLibrarySection grouped />
+      </LibraryGroup>
+
+      <LibraryGroup v-model:open="gruppeOffen.proto" group="proto" :title="VT.groups.proto.title" :count="protocolCount" :info="INFO.protocolTemplates">
+        <!-- Empfehlung oben in der aufgeklappten Gruppe (Maintainer 2026-12-16). Der Link öffnet den System-Browser
+             (wie „KI-Tool öffnen“): eine bewusste Handlung, die App selbst lädt nichts. -->
+        <div class="mb-2 flex items-start gap-2.5 rounded-2xl bg-base-200 p-3 text-sm leading-snug" role="note" data-vorlagen-editor-hinweis>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="mt-px size-[22px] shrink-0 text-base-content/75" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5" /><circle cx="12" cy="7.6" r="0.6" fill="currentColor" /></svg>
+          <span class="min-w-0 flex-1">
+            {{ VT.editorHint }}
+            <a draggable="false" href="https://editor.resqdocs.app/" target="_blank" rel="noopener" class="mt-1 flex min-h-11 items-center font-semibold text-primary">{{ VT.editorLink }} ›</a>
+          </span>
+        </div>
+        <template #persistent>
+          <div :class="gruppeOffen.proto ? 'px-3 pb-3' : ''">
+            <LibraryBar ref="libraryBar" :navigate="!isLg" :hide-list="!gruppeOffen.proto" @open="openTemplate" @picked="scrollToEditor" />
+          </div>
+        </template>
+      </LibraryGroup>
+
+      <!-- KI-Empfehlung fuer die erste Vorlage (einmalig wegklickbar) -->
+      <AiToolNotice />
+
+      <LibraryGroup v-model:open="gruppeOffen.block" group="block" :title="VT.groups.block.title" :count="blocks.blocks.value.length" :info="INFO.savedSections">
+        <BlockLibrarySection grouped />
+      </LibraryGroup>
+
+      <p class="px-1 text-xs text-base-content/75">{{ VT.neutral }}</p>
+    </div>
 
     <template v-if="showEditor">
-    <div>
+    <div ref="editorStart" class="[scroll-margin-block-start:0.75rem]" data-editor-start>
       <p class="text-sm text-base-content/75">
         Abschnitte anlegen, verschachteln und konfigurieren. Die Vorschau zeigt den Protokolltext.
       </p>
@@ -304,13 +388,14 @@ provide(snippetPickerKey, SnippetPicker)
     <!-- small-screen-first: ein Bereich nach dem anderen; ab lg alle drei nebeneinander -->
     <!-- Umschalter: oben zentriert + sticky am oberen Rand des Tab-Bereichs (die Kopfzeile liegt außerhalb).
          Nur < lg (ab lg drei Spalten nebeneinander). Volle Breite (-mx-4), damit ↶/↷ mit 44 px und die drei
-         Knöpfe (13 px wie ein iOS-Segment) auch bei 360 px passen und nichts seitlich durchscheint. -->
+         Knöpfe (13 px wie ein iOS-Segment) auch bei 360 px passen und nichts seitlich durchscheint. Unter 360 px (320er
+         Handys) etwas schmaler und 12 px, sonst wäre die Leiste 10 px zu breit (Prüfung kleine Bildschirme, Build 53). -->
     <div class="sticky top-0 z-[5] -mx-4 flex items-center justify-center gap-0.5 bg-base-200/95 px-1 py-2 backdrop-blur-sm lg:hidden">
       <button class="btn btn-ghost btn-sm min-h-11 min-w-11 px-1.5" :disabled="!hist.canUndo.value" aria-label="Rückgängig" title="Rückgängig" data-undo @click="undo">↶</button>
       <div class="join">
-        <button class="btn btn-sm join-item px-2! text-[13px]!" :class="view === 'aufbau' ? 'btn-primary' : ''" @click="view = 'aufbau'">Aufbau</button>
-        <button class="btn btn-sm join-item px-2! text-[13px]!" :class="view === 'eigenschaften' ? 'btn-primary' : ''" @click="view = 'eigenschaften'">Eigenschaften</button>
-        <button class="btn btn-sm join-item px-2! text-[13px]!" :class="view === 'vorschau' ? 'btn-primary' : ''" @click="view = 'vorschau'">Vorschau</button>
+        <button class="btn btn-sm join-item px-2! text-[13px]! max-[359px]:px-1! max-[359px]:text-[12px]!" :class="view === 'aufbau' ? 'btn-primary' : ''" @click="view = 'aufbau'">Aufbau</button>
+        <button class="btn btn-sm join-item px-2! text-[13px]! max-[359px]:px-1! max-[359px]:text-[12px]!" :class="view === 'eigenschaften' ? 'btn-primary' : ''" @click="view = 'eigenschaften'">Eigenschaften</button>
+        <button class="btn btn-sm join-item px-2! text-[13px]! max-[359px]:px-1! max-[359px]:text-[12px]!" :class="view === 'vorschau' ? 'btn-primary' : ''" @click="view = 'vorschau'">Vorschau</button>
       </div>
       <button class="btn btn-ghost btn-sm min-h-11 min-w-11 px-1.5" :disabled="!hist.canRedo.value" aria-label="Wiederholen" title="Wiederholen" data-redo @click="redo">↷</button>
     </div>
@@ -358,6 +443,7 @@ provide(snippetPickerKey, SnippetPicker)
         <span class="min-w-0 flex-1">{{ removedText }}</span>
         <button type="button" class="btn btn-ghost btn-sm min-h-11 shrink-0 text-primary" data-removed-undo @click="undo">Rückgängig</button>
       </div>
+      <div v-else-if="infoNote" class="pointer-events-auto max-w-md rounded-box border border-base-300 bg-base-100 px-4 py-3 text-sm shadow-lg" data-info-note>{{ infoNote }}</div>
     </div>
   </div>
 </template>

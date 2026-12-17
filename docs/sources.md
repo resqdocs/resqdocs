@@ -352,6 +352,14 @@ gewählte Element beziehen.
   als verbreitetes Muster — TextExpander, Fill-ins:
   <https://textexpander.com/learn/using/snippets/snippet-fill-ins>
   → Lücken stehen als Marken im Text, beim Schreiben als `{Name}`.
+- Eigener Text für den ganzen Lückentext (Maintainer 2026-12-05, Anlass: Rückmeldung eines Nutzers, der dafür zwei
+  Abschnitte wechselseitig ein- und ausschaltete). Gleiche Quellen wie oben, keine neue Bedienidee:
+  Vorbelegen statt Tippen (Budiu 2015) → das Textfeld startet mit dem Text, wie er gerade im Protokoll steht (wie
+  „individuell“ bei Auswahlfeldern, Entscheidung 2026-11-29); Standardwerte, die niemand ansieht, landen sonst
+  ungeprüft in der Dokumentation (Nielsen 2005, Pennsylvania Patient Safety Authority 2013) → beim Übernehmen nennt
+  ein Hinweis die Zahl der Standardwerte und offenen Lücken; Seltenes eine Ebene tiefer (Nielsen 2006) → kein Knopf
+  im Einsatz, „✎ Eigener Text“ steht ausgeschrieben im Kopf des Ausfüll-Fensters; Rückweg und Kontrolle (Rosala 2020)
+  → „Lückentext“ an derselben Stelle führt zurück, beide Stände bleiben, Ersetzen nur mit Rückfrage.
 
 ## Optionen bearbeiten: Tabelle im Browser, Vollbild-Liste am Handy
 
@@ -487,6 +495,12 @@ vergleicht beide.
   <https://developer.apple.com/design/human-interface-guidelines/toolbars>
   → meldet eine Unterseite eine Titelzeile, zeigt die Kopfzeile ‹ und ihren Namen statt der Marke; der Name des
   Knopfs („Zurück zu den Vorlagen“) steht nur für den Screenreader da.
+- Nachtrag 2026-12-11 (Maintainer): Links neben dem Buch steht der Käfer „Fehler melden“, im selben getönten Kreis
+  (`size-8 rounded-full bg-primary/15 text-primary`, 44-px-Tippfläche, Heroicons bug-ant wie das Buch aus Heroicons).
+  Läuft das Fehlerprotokoll, trägt er einen Punkt im Stil der Erinnerung am Tab Einstellungen
+  (`h-2 w-2 rounded-full bg-primary`): Der Maintainer will, dass eine eingeschaltete Aufzeichnung erkennbar ist und
+  niemand mehr Daten sammelt als nötig; ein Hinweis nur in den Einstellungen wäre im Alltag nicht zu sehen. Gemessen bei
+  320 px: Marke endet bei 167 px, der Käfer beginnt bei 212 px, kein Überlauf (WebKit und Chromium).
 
 ## Vorlagen-Tab: Liste, dann Vorlage
 
@@ -633,7 +647,7 @@ vergleicht beide.
   Auswahl im Einsatz, ein Tipp öffnet die Liste über den ganzen Bildschirm, „Fertig“ oben. Begründung und Quellen
   wie unter „Listen-Funktionen: Ergebnis-Zeile und Fenster“ (Apple, Human Interface Guidelines, Modality).
 - Suchfeld unten über der Tastatur als Standard (Maintainer: „große Auswahl mit der Suche unten besser“), in den
-  App-Einstellungen nach oben stellbar („Suche in langen Auswahllisten“), weil es eine Frage der Gewohnheit ist
+  App-Einstellungen nach oben stellbar („Suche in langen Auswahllisten“, seit 2026-12-08 „Suche in langen Listen“, gilt auch für die PZN-Bibliothek), weil es eine Frage der Gewohnheit ist
   (Maintainer: „daraus könnten wir ja eine Option machen wie es der user haben möchte“).
 - Gewählte Optionen stehen bei Mehrfachauswahl oben unter „Gewählt“. Nach dem Ankreuzen bleiben Suchbegriff,
   Treffer und Tastatur stehen, der Suchbegriff ist markiert wie in der Adresszeile von Safari (Maintainer
@@ -689,3 +703,32 @@ vergleicht beide.
   mehr als vorher (3 statt 2).
 - Nicht am Gerät gemessen: Bedienung mit einer Hand und mit Bildschirmtastatur. Geplant ist eine Testrunde vor der
   Veröffentlichung.
+
+## PZN-Bibliothek: Liste am Handy, Tabelle ab 640 px, Zusatz im Medikationsplan
+
+> Stand 2026-12-08, Entwurf vom Maintainer abgenommen (Artefakt „PZN-Bibliothek Entwurf“). Angewandt in
+> `apps/pico-pwa/src/components/settings/PznLibraryPage.vue` und `settings/pzn/`; Einsatz in
+> `packages/protocol-core-ui/components/functions/MedplanFunction.vue`.
+
+- Gleiches Muster wie „Optionen bearbeiten“ (siehe dort, Material Design Full-screen dialogs, NN/g Mobile Tables):
+  am Handy kompakte Liste, Antippen öffnet den Eintrag im Vollbild mit ✕ (verwerfen, bei Änderungen mit Rückfrage)
+  und „Fertig“; ab 640 px eine Tabelle mit dem Eintrag rechts daneben. Vorher öffnete die Liste eine Karte an Ort
+  und Stelle mit Speichern je Feld.
+- Suche: folgt der App-Einstellung „Suche in langen Listen“ wie die großen Auswahllisten (Abschnitt „Große Auswahl“);
+  Standard unten direkt über der Tastatur, bei offener Tastatur entfallen die Knöpfe darunter. Auf dem Tablet bleibt
+  die Suche im Kopf der Tabelle (Koordinator 2026-12-08).
+- Zusatz im Medikationsplan als eigener umrandeter Abschnitt mit zwei Feldern zum Antippen statt Auswahlliste
+  (Maintainer 2026-12-08: nicht in der Kategorie, „anklickbar als Feld“). Bei wenigen, kurzen Optionen sind
+  sichtbare Knöpfe schneller und fehlerärmer als ein Dropdown — Nielsen Norman Group, Drop-Down Menus: Use Sparingly:
+  <https://www.nngroup.com/articles/drop-down-menus-use-sparingly/>; Trefferfläche mindestens 44 pt — Apple, Human
+  Interface Guidelines, Accessibility: <https://developer.apple.com/design/human-interface-guidelines/accessibility>.
+- Einsatz (Maintainer 2026-12-08 nach Bildschirmfotos: großer Block „sieht optisch nicht gut aus“, „Die App braucht
+  auf wenig Raum sehr viele Infos“): kein Block und keine Zusatz-Zeile in der Übersicht. Stattdessen eine Label-Zeile
+  „Blutverdünnung ✓/–“, „Diabetes ✓/– Typ …“ mit farbigem Punkt, in der Übersicht unter der Ergebnis-Zeile und im
+  Fenster oben über der Liste (bleibt bei langen Listen ohne Scrollen sichtbar). Betroffene Medikamente tragen nur den
+  Punkt; die Art (NOAK, Insulin …) steht in der Karte. Herkunft und Diabetes-Typ im kleinen Fenster beim Antippen des
+  Labels. Je Karte die zwei Felder unter „Hinweis“, nur bei eingeschalteter Angabe in der Vorlage. Der Protokolltext
+  behält die Zeile mit Bezeichnung und Stelle.
+- Gemessen (Vorschau im Browser, WebKit und Chromium, 360/390 px, Tablet 1024 px, einmal dunkel): Liste, Eintrag,
+  Nachtragen, Neu, Sichern; Einsatz mit Block „Zusatz“. Nicht am Gerät gemessen: Suche über der echten Tastatur,
+  Scan einer unbekannten PZN mit Übernahme des Zusatzes.

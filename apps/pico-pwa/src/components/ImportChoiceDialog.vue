@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Import von Vorlagen und Sammlungen (auch mit gespeicherten Abschnitten und Textbausteinen): je Eintrag
+ * Import von Vorlagen und Sammlungen (auch mit Protokollbausteinen und Textvorlagen): je Eintrag
  * übernehmen ja/nein, Name frei wählbar, bei Namensgleichheit „Als neue …“ (Standard) oder „Überschreiben“.
  * Erscheint über allen Tabs, sobald eine Import-Stelle etwas abgelegt hat (useImportChoice). Abbrechen übernimmt
  * nichts. Dieselbe Auswahl wie im Online-Editor (ImportCollectionPick). Nach dem Übernehmen schließt das Fenster
@@ -60,12 +60,12 @@ const nurVorlagen = computed(() => !!pendingImport.value && !pendingImport.value
 const titel = computed(() => {
   const p = pendingImport.value
   if (!p) return ''
-  if (nurVorlagen.value) return p.trees.length === 1 ? 'Vorlage übernehmen' : 'Vorlagen übernehmen'
+  if (nurVorlagen.value) return p.trees.length === 1 ? 'Protokollvorlage übernehmen' : 'Protokollvorlagen übernehmen'
   return p.trees.length + p.blocks.length + p.snippets.length === 1 ? 'Übernehmen' : 'Sammlung übernehmen'
 })
 const knopf = computed(() => {
   const n = taken.value.total
-  if (nurVorlagen.value) return n === 0 ? 'Vorlagen wählen' : n === 1 ? '1 Vorlage übernehmen' : `${n} Vorlagen übernehmen`
+  if (nurVorlagen.value) return n === 0 ? 'Protokollvorlagen wählen' : n === 1 ? '1 Protokollvorlage übernehmen' : `${n} Protokollvorlagen übernehmen`
   return n === 0 ? 'Auswählen' : n === 1 ? '1 Eintrag übernehmen' : `${n} Einträge übernehmen`
 })
 
@@ -117,9 +117,11 @@ function close(): void {
         <p v-if="pendingImport.hint" class="text-sm text-warning" data-import-hint>{{ pendingImport.hint }}</p>
         <p v-if="versionNotice" class="text-sm text-warning" data-import-version-notice>{{ versionNotice }}</p>
         <ImportCollectionPick v-model:rows="rows" :content="pendingImport" :existing="existing" />
-        <div class="modal-action mt-0">
-          <button type="button" class="btn btn-ghost btn-sm min-h-11" data-back-close @click="close">Abbrechen</button>
-          <button type="button" class="btn btn-primary btn-sm min-h-11" :disabled="!taken.total || busy" data-import-take @click="take">{{ knopf }}</button>
+        <!-- Unter 400 px untereinander, Übernehmen oben: Die lange Beschriftung („1 Protokollvorlage übernehmen“) schob
+             „Abbrechen“ sonst aus dem Bild (kleine Handys, 320 und 360 px, Prüfung Build 52). -->
+        <div class="modal-action mt-0 grid grid-cols-1 gap-2 min-[400px]:flex">
+          <button type="button" class="btn btn-ghost btn-sm min-h-11 w-full min-[400px]:w-auto" data-back-close @click="close">Abbrechen</button>
+          <button type="button" class="btn btn-primary btn-sm order-first min-h-11 w-full min-[400px]:order-none min-[400px]:w-auto" :disabled="!taken.total || busy" data-import-take @click="take">{{ knopf }}</button>
         </div>
       </div>
     </div>
@@ -128,10 +130,6 @@ function close(): void {
       <button v-if="note" type="button" class="pointer-events-auto max-w-md rounded-box border border-base-300 bg-base-100 px-4 py-3 text-left text-sm shadow-lg" data-import-note @click="hideNote">
         {{ note.text }}
         <template v-if="ort === 'vorlagen'">Du findest sie in <TabRef tab="vorlagen" />.</template>
-        <template v-else-if="ort === 'bausteine'">Du findest sie in <TabRef tab="bausteine" />.</template>
-        <template v-else-if="ort === 'nurVorlagen'">Vorlagen findest du in <TabRef tab="vorlagen" />.</template>
-        <template v-else-if="ort === 'nurBausteine'">Gespeicherte Abschnitte und Textbausteine findest du in <TabRef tab="bausteine" />.</template>
-        <template v-else-if="ort === 'beide'">Vorlagen findest du in <TabRef tab="vorlagen" />, gespeicherte Abschnitte und Textbausteine in <TabRef tab="bausteine" />.</template>
       </button>
     </div>
   </Teleport>

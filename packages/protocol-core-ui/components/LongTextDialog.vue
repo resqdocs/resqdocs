@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, ref, useSlots, watch } from 'vue'
 import { longTextSizeKey } from '../injection.ts'
 import { LONG_TEXT_SIZES, LONG_TEXT_SIZE_DEFAULT, LONG_TEXT_SIZE_LABEL, LONG_TEXT_SIZE_PX, type LongTextSize } from '../longTextSize.ts'
 import { useFullscreenKeyboard } from '../fullscreenKeyboard.ts'
+import { insertAtCursor } from '@resqdocs/protocol-core/snippetGaps'
 
 /**
  * Fenster zum Schreiben langer Texte. Am Handy füllt es den ganzen Bildschirm (ein langer Text ist eine eigene
@@ -27,6 +28,9 @@ import { useFullscreenKeyboard } from '../fullscreenKeyboard.ts'
  */
 const props = defineProps<{ modelValue: string; title: string; required?: boolean; placeholder?: string; hint?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [v: string]; close: [] }>()
+// Mit Werkzeug im Fuß (Slot `tools`) ist dort kein Platz für den Hinweis (360 px): er steht dann unter dem Titel.
+const slots = useSlots()
+const hasTools = computed(() => !!slots.tools)
 
 const dialog = ref<HTMLDialogElement | null>(null)
 const area = ref<HTMLTextAreaElement | null>(null)
@@ -80,6 +84,22 @@ function onInput(e: Event): void {
   draft.value = (e.target as HTMLTextAreaElement).value
   emit('update:modelValue', draft.value)
 }
+/** Text an der Schreibmarke einsetzen (Slot `tools`, z. B. „Lücke einfügen“), danach steht sie dahinter. Die Markierung
+ *  bleibt im Textfeld erhalten, auch wenn der Fokus zwischendurch in einem kleinen Fenster darüber lag. */
+async function insertAtCaret(insert: string): Promise<void> {
+  const el = area.value
+  const start = el?.selectionStart ?? draft.value.length
+  const r = insertAtCursor(draft.value, start, el?.selectionEnd ?? start, insert)
+  draft.value = r.text
+  emit('update:modelValue', r.text)
+  await nextTick()
+  el?.focus({ preventScroll: true })
+  el?.setSelectionRange(r.caret, r.caret)
+}
+/** Fokus zurück in den Text, Schreibmarke wie zuvor (nach „Abbrechen“ im Fenster eines Werkzeugs). */
+function refocus(): void {
+  area.value?.focus({ preventScroll: true })
+}
 onBeforeUnmount(() => kb.stop())
 
 defineExpose({ open, close })
@@ -98,7 +118,11 @@ defineExpose({ open, close })
       data-long-text
     >
       <header class="flex shrink-0 items-center gap-2 border-b border-base-300 px-4 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top))] sm:pt-2">
-        <h3 class="min-w-0 flex-1 text-base font-semibold [overflow-wrap:anywhere]">{{ title }}</h3>
+        <div v-if="hasTools" class="min-w-0 flex-1">
+          <h3 class="text-base font-semibold [overflow-wrap:anywhere]">{{ title }}</h3>
+          <p v-if="hint" class="text-xs text-base-content/75">{{ hint }}</p>
+        </div>
+        <h3 v-else class="min-w-0 flex-1 text-base font-semibold [overflow-wrap:anywhere]">{{ title }}</h3>
         <button type="button" class="btn btn-primary btn-sm min-h-11 shrink-0" data-long-text-done @click="close">Fertig</button>
       </header>
 
@@ -115,7 +139,10 @@ defineExpose({ open, close })
 
       <!-- Über der Tastatur braucht der Fuß keinen Abstand für den Home-Balken. -->
       <footer class="flex shrink-0 items-center gap-3 border-t border-base-300 px-4 pt-2" :class="covered ? 'pb-2' : 'pb-[calc(0.5rem+env(safe-area-inset-bottom))]'">
-        <p class="min-w-0 flex-1 text-xs text-base-content/75">{{ hint }}</p>
+        <!-- Werkzeuge des Aufrufers (Textvorlage: „Lücke einfügen“). Ein Fenster daraus gehört in den Slot `layer`. -->
+        <slot name="tools" />
+        <p v-if="!hasTools" class="min-w-0 flex-1 text-xs text-base-content/75">{{ hint }}</p>
+        <span v-else class="min-w-0 flex-1" />
         <!-- pointerdown.prevent: der Fokus bleibt im Text, die Tastatur klappt beim Umschalten nicht zu. -->
         <div class="join shrink-0" role="group" aria-label="Schriftgröße">
           <button
@@ -137,5 +164,8 @@ defineExpose({ open, close })
       </footer>
     </div>
     <form method="dialog" class="modal-backdrop"><button aria-label="Schließen">close</button></form>
+    <!-- Kleines Fenster eines Werkzeugs: im Fenster selbst (natives showModal: an body Gehängtes läge dahinter) und
+         neben der Box, nicht in ihr (die Box verschiebt und skaliert; ein festes Fenster darin säße falsch). -->
+    <slot name="layer" :insert="insertAtCaret" :refocus="refocus" />
   </dialog>
 </template>

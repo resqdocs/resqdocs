@@ -59,6 +59,11 @@ data class ScanOptions(
     val codeSizeMm: Float,
     /** Verzoegerter Start-Zoom in ms (0 = sofort): erst 1-fach, nach dieser Zeit ohne Treffer der Start-Zoom. */
     val startZoomDelayMs: Long,
+    /**
+     * Gemerkter Zoom dieser Scan-Art (Vielfaches der Hauptlinse = CameraX-zoomRatio), 0 = keiner. Mit Wert setzt
+     * die Activity ihn sofort und laesst Start-Zoom und verzoegerten Start-Zoom weg.
+     */
+    val rememberedZoom: Float,
     val title: String,
     val hint: String,
     val cancelLabel: String,
@@ -102,6 +107,7 @@ data class ScanOptions(
         intent.putExtra(K_TRY, booleanArrayOf(tryHarder, tryRotate, tryInvert, tryDownscale, tryDenoise))
         intent.putExtra(K_CODE_SIZE, codeSizeMm)
         intent.putExtra(K_ZOOM_DELAY, startZoomDelayMs)
+        intent.putExtra(K_REMEMBERED_ZOOM, rememberedZoom)
         intent.putExtra(K_TEXTS, arrayOf(title, hint, cancelLabel, torchLabel))
         intent.putExtra(K_DIAG, showDiagnostics)
         intent.putExtra(K_THEME, theme.toIntArray())
@@ -115,6 +121,7 @@ data class ScanOptions(
         private const val K_TRY = "scan.try"
         private const val K_CODE_SIZE = "scan.codeSizeMm"
         private const val K_ZOOM_DELAY = "scan.startZoomDelayMs"
+        private const val K_REMEMBERED_ZOOM = "scan.rememberedZoom"
         private const val K_TEXTS = "scan.texts"
         private const val K_DIAG = "scan.diag"
         private const val K_THEME = "scan.theme"
@@ -132,6 +139,10 @@ data class ScanOptions(
             "PZN" to BarcodeReader.Format.PZN,
         )
 
+        /** Gemerkter Zoom: nur endliche Werte im groben Bereich (wie scanZoom.ts), sonst 0 = keiner. */
+        fun rememberedZoomOf(v: Float?): Float =
+            if (v != null && v.isFinite() && v >= 0.2f && v <= 100f) v else 0f
+
         fun fromCall(call: PluginCall): ScanOptions {
             val formats = call.getArray("formats")?.toList<String>() ?: listOf("DataMatrix")
             val d = call.getObject("decoder")
@@ -144,6 +155,7 @@ data class ScanOptions(
                 tryDenoise = d?.optBoolean("tryDenoise", false) ?: false,
                 codeSizeMm = (call.getFloat("codeSizeMm") ?: 40f).coerceIn(5f, 200f),
                 startZoomDelayMs = (call.getInt("startZoomDelayMs") ?: 0).coerceIn(0, 10_000).toLong(),
+                rememberedZoom = rememberedZoomOf(call.getFloat("rememberedZoom")),
                 title = call.getString("title") ?: "Code scannen",
                 hint = call.getString("hint") ?: "Code in den Rahmen halten",
                 cancelLabel = call.getString("cancelLabel") ?: "Abbrechen",
@@ -169,6 +181,7 @@ data class ScanOptions(
                 tryHarder = t[0], tryRotate = t[1], tryInvert = t[2], tryDownscale = t[3], tryDenoise = t[4],
                 codeSizeMm = intent.getFloatExtra(K_CODE_SIZE, 40f),
                 startZoomDelayMs = intent.getLongExtra(K_ZOOM_DELAY, 0L),
+                rememberedZoom = rememberedZoomOf(intent.getFloatExtra(K_REMEMBERED_ZOOM, 0f)),
                 title = texts[0], hint = texts[1], cancelLabel = texts[2], torchLabel = texts[3],
                 showDiagnostics = intent.getBooleanExtra(K_DIAG, false),
                 theme = ScanTheme.fromIntArray(intent.getIntArrayExtra(K_THEME)),

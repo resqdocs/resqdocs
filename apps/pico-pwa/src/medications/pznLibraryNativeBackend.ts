@@ -47,6 +47,9 @@ export function createNativePznBackend(adapter: KeyValueAdapter): PznLibraryBack
     async countMissingStaerke() {
       return (await repo()).countMissingStaerke()
     },
+    async countMarked() {
+      return (await repo()).countMarked()
+    },
     async getEntry(pzn) {
       return (await repo()).getEntry(pzn)
     },
@@ -79,6 +82,9 @@ export function createNativePznBackend(adapter: KeyValueAdapter): PznLibraryBack
     },
     async setNote(pzn, note) {
       return (await repo()).setNote(pzn, note)
+    },
+    async setZusatz(pzn, z) {
+      return (await repo()).setZusatz(pzn, z)
     },
     async remove(pzn) {
       return (await repo()).remove(pzn)

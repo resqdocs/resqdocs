@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sicherung bis Android 11 (android:fullBackupContent). Nur Ausschlüsse, keine include-Regel: Alle übrigen App-Daten
+     werden wie bisher gesichert. Ausgenommen ist allein der Ordner files/diagnostics („Fehler melden“: Fehlerprotokoll
+     der App und Absturz-Notizen), der nur auf diesem Gerät bleiben soll. Gleicher Ausschluss in data_extraction_rules.xml. -->
+<full-backup-content>
+    <exclude domain="file" path="diagnostics/" />
+</full-backup-content>

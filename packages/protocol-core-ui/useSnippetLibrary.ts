@@ -1,4 +1,4 @@
-// useSnippetLibrary.ts — Textbaustein-Bibliothek für Hosts ohne eigene (Online-Editor). Geteilter Singleton-Zustand
+// useSnippetLibrary.ts — Textvorlagen-Bibliothek für Hosts ohne eigene (Online-Editor). Geteilter Singleton-Zustand
 // über dem host-injizierten SnippetRepository (IndexedDB im Editor, sonst Memory). Optimistisch wie die Bausteine:
 // die Liste sofort setzen, dann speichern; bei Fehler neu laden. Die App nutzt ihre bestehende SQLite-Bibliothek
 // (useBausteine) - beide liefern über snippetSourceKey dieselbe Form an die Auswahl.
@@ -40,11 +40,11 @@ function create() {
     }
   }
 
-  /** Neuen Textbaustein anlegen (frische id, keine Kollision). Gibt die id zurück. */
+  /** Neue Textvorlage anlegen (frische id, keine Kollision). Gibt die id zurück. */
   async function add(title: string, text: string): Promise<string> {
     await ensureLoaded()
     const now = new Date().toISOString()
-    const s: SnippetItem = { id: newSnippetId(), title: title.trim() || 'Neuer Textbaustein', text, createdAt: now, updatedAt: now }
+    const s: SnippetItem = { id: newSnippetId(), title: title.trim() || 'Neue Textvorlage', text, createdAt: now, updatedAt: now }
     snippets.value = [...snippets.value, s]
     await persist(s)
     return s.id

@@ -187,7 +187,10 @@ test('gemeinsame Bauteile und Kernlogik bleiben frei von der Haptik-Schicht (Onl
 test('Einstellungen: Regler „Vibration“ wie die Tippgeschwindigkeit, speichert beim Ändern, Vorschau', () => {
   const t = read('src/components/settings/AppSettingsSection.vue')
   const block = t.slice(t.indexOf('<legend class="fieldset-legend">Vibration</legend>'))
-  const speed = t.slice(t.indexOf('<legend class="fieldset-legend">Tippgeschwindigkeit</legend>'), t.indexOf('<legend class="fieldset-legend">Vibration</legend>'))
+  // Die Tippgeschwindigkeit steht seit 3.0 unter Einstellungen > Bridge, in derselben Bauart.
+  const typing = read('src/components/settings/bridge/BridgeTypingSection.vue')
+  const speed = typing.slice(typing.indexOf('<legend class="fieldset-legend">Tippgeschwindigkeit</legend>'), typing.indexOf('</fieldset>', typing.indexOf('Tippgeschwindigkeit</legend>')))
+  assert.ok(speed.length > 100, 'Regler Tippgeschwindigkeit gefunden')
   // Gleiche Bauart: Name links, aktuelle Stufe rechts, Regler, Beschriftung der Enden.
   for (const part of [speed, block]) {
     assert.match(part, /<span class="text-xs text-base-content\/75"[^>]*>\{\{ \w+\(settings\.\w+\) \}\}<\/span>/)
@@ -227,5 +230,5 @@ test('Android-Berechtigung VIBRATE kommt aus dem Plugin und ist dokumentiert; Li
   const manifest = read('android/app/src/main/AndroidManifest.xml')
   assert.doesNotMatch(manifest, /android\.permission\.VIBRATE/, 'nicht doppelt im Manifest der App')
   assert.match(readFileSync(join(repo, 'docs/android.md'), 'utf8'), /\*\*Vibration\*\* \(`android\.permission\.VIBRATE`, ohne Rückfrage\)/)
-  assert.match(readFileSync(join(repo, 'THIRD_PARTY_NOTICES.md'), 'utf8'), /\| @capacitor\/haptics \| 8\.0\.x \| MIT \| Copyright 2020-present Ionic \|/)
+  assert.match(readFileSync(join(repo, 'THIRD_PARTY_NOTICES.md'), 'utf8'), /\| @capacitor\/haptics \| 8\.0\.\d+ \| MIT \| Copyright 2020-present Ionic \|/)
 })

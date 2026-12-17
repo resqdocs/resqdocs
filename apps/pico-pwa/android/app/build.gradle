@@ -19,8 +19,8 @@ android {
         applicationId "com.example.resqdocs"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 39
-        versionName "2.5.0"
+        versionCode 53
+        versionName "3.0.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -136,14 +136,8 @@ dependencies {
 
 apply from: 'capacitor.build.gradle'
 
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
-    }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
-}
+// Kein google-services-Plugin (Firebase): Der Capacitor-Vorlagenblock, der es bei vorhandener google-services.json
+// einschaltete, ist entfernt (Prüfung „Heimsender“ 2026-12-14).
 
 // GAP 4: Bundle-Frische-/Versions-Guard vor JEDEM Release-Build. Verhindert, dass ein AAB/APK mit
 // veraltetem oder versions-abweichendem Web-Bundle entsteht (Vorfall 1.2.1). Haengt am echten Store-Build-
@@ -165,6 +159,14 @@ tasks.register('pruefeScannerDatenschutz') {
             'com.google.android.gms:play-services-code-scanner', 'com.google.android.odml:', 'com.google.firebase:',
             'com.google.android.datatransport:', 'androidx.camera:camera-mlkit-vision', 'com.scandit.', 'com.dynamsoft',
             'com.huawei.hms:',
+            // Analyse, Werbung, Absturzmelder und Messung: dürfen nie über ein Plugin hereinkommen (Produktregel
+            // „App telefoniert nirgendwohin“). Das Social-Login-Plugin bringt z. B. ohne passende Einstellung Facebook mit.
+            'com.facebook.', 'com.google.android.gms:play-services-measurement', 'com.google.android.gms:play-services-ads',
+            'com.google.android.gms:play-services-analytics', 'com.google.android.gms:play-services-clearcut',
+            'com.google.android.gms:play-services-phenotype', 'com.google.android.gms:play-services-stats',
+            'com.google.android.gms:play-services-appset', 'com.google.android.play:integrity', 'io.sentry', 'com.bugsnag',
+            'com.microsoft.appcenter', 'com.instabug', 'com.newrelic', 'com.datadoghq', 'com.appsflyer', 'com.adjust',
+            'com.amplitude', 'com.mixpanel', 'com.segment', 'com.flurry', 'com.onesignal', 'io.branch',
         ]
         def ids = configurations.getByName('releaseRuntimeClasspath').incoming.resolutionResult.allComponents
             .collect { it.moduleVersion }.findAll { it != null }

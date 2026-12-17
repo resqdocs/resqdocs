@@ -7,7 +7,8 @@ import { INFO, infoSegments, type InfoText } from './terms.ts'
 
 test('Text und Tab-Verweise werden getrennt', () => {
   assert.deepEqual(infoSegments('Steht im {einsatz} schon im Feld.'), [{ text: 'Steht im ' }, { tab: 'einsatz' }, { text: ' schon im Feld.' }])
-  assert.deepEqual(infoSegments('{bausteine}'), [{ tab: 'bausteine' }])
+  assert.deepEqual(infoSegments('{vorlagen}'), [{ tab: 'vorlagen' }])
+  assert.deepEqual(infoSegments('{bausteine}'), [{ text: '{bausteine}' }], 'den Tab Bausteine gibt es nicht mehr')
   assert.deepEqual(infoSegments('ohne Verweis'), [{ text: 'ohne Verweis' }])
 })
 

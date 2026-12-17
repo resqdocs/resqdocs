@@ -6,8 +6,8 @@
 ## Datenarten
 - **Patienten-/Gesundheitsdaten** (Art. 9 DSGVO): Name, Geburtsdatum, eGK, Diagnosen, Medikation/PZN, gescannte
   Inhalte, medizinische Freitexte. → **flüchtig, nie persistent.**
-- **Neutrale, wiederverwendbare Daten:** eigene Protokoll-Vorlagen, Blöcke/Bausteine (z. B. „Mitfahrtverweigerung"),
-  Snippets. → persistierbar.
+- **Neutrale, wiederverwendbare Daten:** eigene Protokollvorlagen, Protokollbausteine (Blöcke, z. B. „Mitfahrtverweigerung"),
+  Textvorlagen (Snippets). → persistierbar.
 - **App-Einstellungen:** Default-`os`, UI-Präferenzen. → persistierbar.
 - **Geräte-Konfiguration (Pico):** SSID-`<id>` (Flash). → keine Patientendaten.
 - **Secrets:** keine im Code/Repo. Das öffentliche AP-Passwort ist kein Secret, sondern ein dokumentierter Default.
@@ -100,8 +100,19 @@ Verzeichnissen ohne bewusste Nutzeraktion.
 - **Patientendaten und sensible API-Antworten werden nie gecacht.**
 
 ## Logging-Regeln
-- Logs/Fehlerberichte enthalten **keine** Patientendaten (keine Namen, Diagnosen, Scans, Freitexte).
+- Patientendaten (Namen, Diagnosen, Scans, Freitexte) sind in Logs und Fehlerberichten nicht vorgesehen und
+  werden herausgefiltert: Das Fehlerprotokoll nimmt nur feste Ereignisnamen und kurze Codes
+  (`apps/pico-pwa/src/diagnostics/logCore.ts`), Fehlertexte und Absturzmeldungen werden entschärft.
 - Erlaubt sind ereignisbezogene, nicht-sensible Marker (z. B. `scan_completed`, `type_failed`).
+- **Fehlerprotokoll** (Einstellungen > Fehlerberichte): standardmäßig aus; eingeschaltet nur auf dem Gerät,
+  Aufbewahrung 1, 3, 7 oder 30 Tage, von Systemsicherungen ausgenommen (iOS `isExcludedFromBackup`, Android
+  `backup_rules.xml`/`data_extraction_rules.xml`). Ausschalten löscht es samt den nativen Absturz-Notizen.
+- **Fehlerbericht** („Fehler melden“): verlässt das Gerät nur auf „Bericht senden“, verschlüsselt mit dem
+  öffentlichen Schlüssel des Entwicklers, ohne Konto und ohne Kennung, nicht mit einer Person verknüpft. Inhalt:
+  Geräteangaben, technische Schalter, optional Auswahl und Kommentar, Fehlerprotokoll (falls an) und
+  Absturzangaben des Systems. Bei normal/aus nur Art, Grund, Zeit und Kurzbeschreibung; Aufruflisten,
+  vollständige MetricKit-Berichte, ANR-Spuren und das Systemprotokoll (Positivliste technischer Quellen) nur mit
+  dem erweiterten Fehlerprotokoll. „Was wird gesendet?“ zeigt den Bericht vorher vollständig.
 
 ## Export-/Kopierverhalten
 - Export/Kopieren nur durch **bewusste Nutzeraktion**. Vorher Hinweis: der Inhalt ist ein **Entwurf**, und mit

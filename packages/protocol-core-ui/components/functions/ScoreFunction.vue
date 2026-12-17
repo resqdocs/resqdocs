@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Einsatz-Shell für SCORE-/Rechner-Funktionen. Gemeinsames Muster für Pack-Years, NEWS2, LAMS,
- * FAST4D, ZOPS, Sgarbossa, EGSYS und BMI: eine kompakte Ergebnis-Zeile (gerendert über DENSELBEN render()/registry wie die
+ * FAST4D, ZOPS, Sgarbossa, EGSYS, BMI und PERRLA: eine kompakte Ergebnis-Zeile (gerendert über DENSELBEN render()/registry wie die
  * Ausgabe) + Antippen öffnet ein Eingabe-Sheet (Modal, bewusste Entscheidung: die Funktion
  * darf im Modal sein, die Einbindung im Editor fühlt sich an wie jedes Feld). Genau EINE Score-Zeile
  * im selben Werte-Store (getRows/setRows) -> Entwurf-Persistenz + DSGVO-Reset gratis.
@@ -9,7 +9,7 @@
  * Destruktives Zurücksetzen mit Rückfrage (Lösch-Schutz-Muster: erfasste Werte sind Arbeit).
  */
 import { computed, ref } from 'vue'
-import type { FunctionNode, FunctionRow, PackYearsRow, NEWS2Row, LAMSRow, FAST4DRow, ZOPSRow, SgarbossaRow, EGSYSRow, BMIRow } from '@resqdocs/protocol-core/model'
+import type { FunctionNode, FunctionRow, PackYearsRow, NEWS2Row, LAMSRow, FAST4DRow, ZOPSRow, SgarbossaRow, EGSYSRow, BMIRow, PERRLARow } from '@resqdocs/protocol-core/model'
 import { useCaseValues } from '@resqdocs/protocol-core-ui/useCaseValues'
 import { FUNCTION_REGISTRY } from '@resqdocs/protocol-core/functions/registry'
 import PackYearsSheet from './PackYearsSheet.vue'
@@ -18,6 +18,7 @@ import LamsSheet from './LamsSheet.vue'
 import Fast4dSheet from './Fast4dSheet.vue'
 import ZopsSheet from './ZopsSheet.vue'
 import SgarbossaSheet from './SgarbossaSheet.vue'
+import PerrlaSheet from './PerrlaSheet.vue'
 import EgsysSheet from './EgsysSheet.vue'
 import BmiSheet from './BmiSheet.vue'
 import ConfirmDialog from '@resqdocs/protocol-core-ui/components/ConfirmDialog.vue'
@@ -70,10 +71,11 @@ const zopsRow = computed<ZOPSRow | undefined>(() => row.value as ZOPSRow | undef
 const sgarbossaRow = computed<SgarbossaRow | undefined>(() => row.value as SgarbossaRow | undefined)
 const egsysRow = computed<EGSYSRow | undefined>(() => row.value as EGSYSRow | undefined)
 const bmiRow = computed<BMIRow | undefined>(() => row.value as BMIRow | undefined)
+const perrlaRow = computed<PERRLARow | undefined>(() => row.value as PERRLARow | undefined)
 // Welche Score-Typen haben ein Eingabe-Sheet? Ein Knoten ohne Sheet ODER ohne Registry-Def
 // (unbekannter functionKind, z. B. Fremd-Import) darf KEIN aktives Tap-Ziel bekommen
 // (sonst stiller toter Button) - stattdessen read-only.
-const SHEET_KINDS: readonly string[] = ['packYears', 'news2', 'lams', 'fast4d', 'zops', 'sgarbossa', 'egsys', 'bmi']
+const SHEET_KINDS: readonly string[] = ['packYears', 'news2', 'lams', 'fast4d', 'zops', 'sgarbossa', 'egsys', 'bmi', 'perrla']
 const hasSheet = computed(() => SHEET_KINDS.includes(props.node.functionKind))
 const supported = computed(() => !!def.value && hasSheet.value)
 
@@ -91,12 +93,14 @@ function doReset(): void {
 
 <template>
   <div class="flex flex-col gap-2" :data-required-open="node.required && isOpen ? '' : undefined">
-    <div class="flex items-center gap-2">
+    <!-- flex-wrap: Auf kleinen Handys (320/360 px) rutscht „Zurücksetzen“ in die nächste Zeile, statt aus der Karte zu ragen
+         und den Einsatz seitlich verschiebbar zu machen (Prüfung kleine Bildschirme, Build 53). -->
+    <div class="flex flex-wrap items-center gap-x-2">
       <!-- Tri-State wie bei den Listen-Funktionen: ✓ berechnet / ✎ Freitext / − nicht erhoben.
-           NUR bei unterstuetztem Rechner: unbekannte functionKinds (Fremd-Import/neuere Vorlage) bleiben
+           NUR bei unterstuetztem Rechner: unbekannte functionKinds (Fremd-Import/neuere Protokollvorlage) bleiben
            read-only, sonst koennte man Freitext tippen, den der Renderer (kein Registry-Def) verwirft. -->
       <FunctionFillToggle v-if="supported" :node="node" />
-      <span class="text-sm font-semibold">{{ label }}<RequiredMark v-if="node.required" :open="isOpen" /></span>
+      <span class="min-w-0 text-sm font-semibold">{{ label }}<RequiredMark v-if="node.required" :open="isOpen" /></span>
       <span v-if="!excluded && !custom && hasData" class="badge badge-neutral badge-sm">berechnet</span>
       <button v-if="!excluded && !custom && hasData" type="button" class="btn btn-ghost btn-sm ml-auto min-h-11 text-error" @click="confirmReset = true">Zurücksetzen</button>
     </div>
@@ -157,6 +161,7 @@ function doReset(): void {
     <SgarbossaSheet v-if="sheetOpen && node.functionKind === 'sgarbossa'" :initial="sgarbossaRow" @apply="apply" @close="sheetOpen = false" />
     <EgsysSheet v-if="sheetOpen && node.functionKind === 'egsys'" :initial="egsysRow" @apply="apply" @close="sheetOpen = false" />
     <BmiSheet v-if="sheetOpen && node.functionKind === 'bmi'" :initial="bmiRow" @apply="apply" @close="sheetOpen = false" />
+    <PerrlaSheet v-if="sheetOpen && node.functionKind === 'perrla'" :initial="perrlaRow" @apply="apply" @close="sheetOpen = false" />
 
     <ConfirmDialog
       v-if="confirmReset"

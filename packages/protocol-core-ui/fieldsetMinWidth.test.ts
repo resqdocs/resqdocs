@@ -1,6 +1,6 @@
 // Wächter: <fieldset> hat im Browser min-inline-size: min-content. Steht darin eine Liste mit langen Namen
 // (truncate), wird das Fieldset so breit wie der längste Name und schiebt die Liste über den Kartenrand hinaus
-// (iPhone, Teilen mit langem Textbaustein-Titel). Listen-Fieldsets brauchen deshalb min-w-0.
+// (iPhone, Teilen mit langem Textvorlagen-Titel). Listen-Fieldsets brauchen deshalb min-w-0.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

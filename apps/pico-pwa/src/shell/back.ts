@@ -65,7 +65,8 @@ export function swipeBackTarget(): SwipeBackTarget | null {
   if (topLayer()) return null
   const subpage = openSubpage(subpages, activeTab.value)
   const page = document.querySelector<HTMLElement>(`[data-tab-scroll="${activeTab.value}"]`)
-  return subpage && page ? { page, back: () => subpage.close() } : null
+  // stays: Die Unterseite ist nach dem Schritt noch offen (sie fragt erst nach, z. B. „Änderungen verwerfen?“).
+  return subpage && page ? { page, back: () => subpage.close(), stays: () => subpage.isOpen() } : null
 }
 
 /** Einmal beim Start der App. */

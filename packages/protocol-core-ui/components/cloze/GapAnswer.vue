@@ -3,15 +3,17 @@
  * Die Antwort auf EINE Lücke eines Lückentexts, hinter der ein Feld steht. Groß und daumentauglich: jede
  * Antwort ist mindestens 44 px hoch, Eingaben haben 16 px Schrift. Jede Eingabe gilt sofort. Die
  * Zustände sind die des Feldes: Standardwert der Vorlage, eigener Wert, „nicht erhoben".
+ * `plain` (Lücke einer Textvorlage): kein Standardwert und kein „nicht erhoben“; eine Lücke ist leer oder beantwortet.
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import type { Field } from '@resqdocs/protocol-core/model'
-import { defaultOptionValue, individuellPrefill, multiFill, multiSelected, startsEmpty, toggleMultiOption } from '@resqdocs/protocol-core/fill'
+import { defaultOptionValue, individuellPrefill, keepsClickOrder, multiFill, multiPicked, multiSelected, selectionRanks, startsEmpty, toggleMultiOption } from '@resqdocs/protocol-core/fill'
 import { OPTION_SEARCH_MIN, visibleOptions } from '@resqdocs/protocol-core/textSearch'
 import { useCaseValues } from '../../useCaseValues.ts'
 import LongTextField from '../LongTextField.vue'
+import SelectionRank from '../SelectionRank.vue'
 
-const props = defineProps<{ node: Field }>()
+const props = defineProps<{ node: Field; plain?: boolean }>()
 const emit = defineEmits<{ advance: [] }>()
 const caseValues = useCaseValues()
 
@@ -21,7 +23,7 @@ const fill = computed(() => caseValues.get(props.node.id, props.node))
 const options = computed(() => [...new Set((props.node.options ?? []).filter((o) => o !== ''))])
 const isSelect = computed(() => options.value.length > 0)
 const isMulti = computed(() => isSelect.value && !!props.node.multiple)
-const def = computed(() => (isSelect.value ? (startsEmpty(props.node) ? '' : defaultOptionValue(props.node)) : (props.node.default ?? '')))
+const def = computed(() => (props.plain ? '' : isSelect.value ? (startsEmpty(props.node) ? '' : defaultOptionValue(props.node)) : (props.node.default ?? '')))
 const excluded = computed(() => fill.value.state === 'excluded')
 
 // Lange Listen bekommen dieselbe Suche wie die Felder im Einsatz. Bei Mehrfachauswahl bleiben die
@@ -40,6 +42,7 @@ const showOwn = computed(() => isSelect.value && !!props.node.allowCustom && (wr
 watch(id, () => {
   writing.value = false
   query.value = ''
+  replaceOnTap = false
 })
 
 const picked = computed<string | null>(() => {
@@ -56,11 +59,74 @@ function pick(option: string): void {
 }
 
 const chosen = computed(() => new Set(showOwn.value ? [] : multiSelected(props.node, fill.value)))
+// „Reihenfolge wie angeklickt“: Nummern-Marke = Stelle im Protokolltext (ohne den Schalter leer).
+const ranks = computed(() => (showOwn.value ? new Map<string, number>() : selectionRanks(props.node, fill.value)))
+const clickOrder = computed(() => keepsClickOrder(props.node))
+// Nach dem Ankreuzen bei aktiver Suche: Suchbegriff markiert, Tastatur bleibt offen. Weitertippen ersetzt ihn,
+// Löschen leert ihn, ein Tipp ins Feld markiert noch einmal, ein zweiter setzt die Schreibmarke. Wie die Suche der
+// Felder im Einsatz (OptionSearchList.vue), Maintainer 2026-12-16: „im Lückentext wollen wir das auch“.
+const searchInput = ref<HTMLInputElement | null>(null)
+let searchTap = 0 // der laufende Tipp begann bei aktiver Suche (Nummer des Tipps, 0 = nein)
+let tapSeq = 0
+let replaceOnTap = false
+let justMarked = false
+function keepSearch(e: PointerEvent): void {
+  const input = searchInput.value
+  const searching = !!input && document.activeElement === input && query.value.trim() !== ''
+  searchTap = searching ? ++tapSeq : 0
+  if (searching) e.preventDefault()
+}
+/** Der Merker gehört zu genau einem Tipp: Bricht er ab (die Liste scrollt) oder folgt kein Ankreuzen, verfällt er. */
+function endTap(e: PointerEvent): void {
+  if (e.type === 'pointercancel') {
+    searchTap = 0
+    return
+  }
+  const mine = searchTap
+  if (mine) setTimeout(() => (searchTap === mine ? (searchTap = 0) : 0), 500)
+}
+function markSearchAfterTick(): void {
+  const input = searchInput.value
+  if (searchTap && input) {
+    if (document.activeElement !== input) input.focus({ preventScroll: true })
+    if (input.value) {
+      input.setSelectionRange(0, input.value.length)
+      replaceOnTap = true
+      // Nur für diesen einen Tipp: Gibt WebKit gleich danach dem Kästchen den Fokus, holt onBoxFocus ihn zurück.
+      justMarked = true
+      setTimeout(() => (justMarked = false), 0)
+    }
+  }
+  searchTap = 0
+}
+function onSearchTap(e: Event): void {
+  if (!replaceOnTap) return
+  replaceOnTap = false
+  const input = e.target as HTMLInputElement
+  // Erst nach dem Klick: Der Browser setzt die Schreibmarke beim Tipp auf markierten Text NACH dem click-Ereignis.
+  setTimeout(() => {
+    if (document.activeElement === input && input.value) input.setSelectionRange(0, input.value.length)
+  }, 0)
+}
+function onSearchInput(): void {
+  replaceOnTap = false
+}
+/** WebKit gibt nach dem Tipp auf die Zeile dem Kästchen den Fokus (die Zeile bleibt hier stehen, anders als in der
+ *  Suche der Felder, wo die gewählte Option nach oben wandert): dann im selben Tipp zurück ins Suchfeld. */
+function onBoxFocus(): void {
+  const input = searchInput.value
+  if (!justMarked || !input) return
+  input.focus({ preventScroll: true })
+  if (input.value) input.setSelectionRange(0, input.value.length)
+}
+
 function toggle(option: string): void {
   writing.value = false
-  const next = multiFill(props.node, toggleMultiOption(showOwn.value ? [] : multiSelected(props.node, fill.value), option, props.node))
+  // Umschalten auf der gespeicherten Klick-Reihenfolge, nicht auf der Anzeige-Reihenfolge.
+  const next = multiFill(props.node, toggleMultiOption(showOwn.value ? [] : multiPicked(props.node, fill.value), option, props.node))
   // Ein Pflichtfeld kann nicht auf „nicht erhoben" fallen: ohne Auswahl ist es wieder offen.
   caseValues.setFill(id.value, props.node.required && next.state === 'excluded' ? { state: 'confirmed' } : next)
+  markSearchAfterTick()
 }
 
 const ownInput = ref<HTMLInputElement | null>(null)
@@ -104,12 +170,13 @@ const ROW = 'btn h-auto min-h-11 w-full justify-start gap-3 whitespace-normal py
   <div class="space-y-2" data-gap-answer>
     <template v-if="isSelect">
       <!-- autocorrect/autocapitalize aus: iOS verfälscht sonst getippte Codes. -->
-      <input v-if="searchable" v-model="query" type="search" class="input w-full text-base" :aria-label="`${label} durchsuchen`" placeholder="Nummer oder Text suchen" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" data-gap-search />
+      <input v-if="searchable" ref="searchInput" v-model="query" type="search" @click="onSearchTap" @input="onSearchInput" class="input w-full text-base" :aria-label="`${label} durchsuchen`" placeholder="Nummer oder Text suchen" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" data-gap-search />
       <div class="space-y-1.5" role="group" :aria-label="label">
         <template v-if="isMulti">
-          <label v-for="o in shown" :key="o" class="flex min-h-11 cursor-pointer items-center gap-3 rounded-field border px-3 py-2 text-base [overflow-wrap:anywhere]" :class="chosen.has(o) ? 'border-neutral bg-base-200 font-medium' : 'border-base-300'">
-            <input type="checkbox" class="checkbox shrink-0" :checked="chosen.has(o)" @change="toggle(o)" />
+          <label v-for="o in shown" :key="o" class="flex min-h-11 cursor-pointer items-center gap-3 rounded-field border px-3 py-2 text-base [overflow-wrap:anywhere]" @pointerdown="keepSearch" @pointerup="endTap" @pointercancel="endTap" :class="chosen.has(o) ? 'border-neutral bg-base-200 font-medium' : 'border-base-300'">
+            <input type="checkbox" class="checkbox shrink-0" :checked="chosen.has(o)" @change="toggle(o)" @focus="onBoxFocus" />
             <span class="min-w-0 flex-1">{{ o }}</span>
+            <SelectionRank v-if="clickOrder" :n="ranks.get(o)" />
           </label>
         </template>
         <template v-else>
@@ -136,6 +203,6 @@ const ROW = 'btn h-auto min-h-11 w-full justify-start gap-3 whitespace-normal py
       </button>
     </template>
 
-    <button v-if="!node.required" type="button" :class="[ROW, excluded ? 'btn-neutral' : '']" :aria-pressed="excluded" data-gap-exclude @click="exclude">nicht erhoben</button>
+    <button v-if="!node.required && !plain" type="button" :class="[ROW, excluded ? 'btn-neutral' : '']" :aria-pressed="excluded" data-gap-exclude @click="exclude">nicht erhoben</button>
   </div>
 </template>

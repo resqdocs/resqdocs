@@ -121,7 +121,7 @@ export function useProtocolPersistence() {
     if (degraded) {
       console.error('Rework-Bibliothek: Persistenz degradiert (Memory-Fallback) —', degraded)
       libraryError.value =
-        'Die Vorlagen-Bibliothek konnte nicht geoeffnet werden. Vorhandene Daten bleiben unangetastet, aber Aenderungen werden in dieser Sitzung NICHT gespeichert. Bitte nicht zuruecksetzen/deinstallieren und den Support kontaktieren.'
+        'Die Protokollvorlagen-Bibliothek konnte nicht geoeffnet werden. Vorhandene Daten bleiben unangetastet, aber Aenderungen werden in dieser Sitzung NICHT gespeichert. Bitte nicht zuruecksetzen/deinstallieren und den Support kontaktieren.'
       saveStatus.value = 'error'
       libraryLoaded.value = true
       return // kein Seed-Schein, kein destruktiver Watch
@@ -147,7 +147,7 @@ export function useProtocolPersistence() {
       // Zeilen. Der Save-Badge zeigt den Fehler ehrlich an, statt faelschlich „gespeichert" (sonst verliert
       // der Nutzer neu erstellte Vorlagen still beim Neustart).
       libraryError.value =
-        'Die Vorlagen-Bibliothek konnte nicht gelesen werden. Vorhandene Daten bleiben unangetastet, aber Aenderungen werden in dieser Sitzung NICHT gespeichert. Bitte nicht zuruecksetzen/deinstallieren und den Support kontaktieren.'
+        'Die Protokollvorlagen-Bibliothek konnte nicht gelesen werden. Vorhandene Daten bleiben unangetastet, aber Aenderungen werden in dieser Sitzung NICHT gespeichert. Bitte nicht zuruecksetzen/deinstallieren und den Support kontaktieren.'
       saveStatus.value = 'error'
     }
     // Bibliothek steht (geladen ODER Fehlerzustand) -> Konsumenten duerfen aufloesen.

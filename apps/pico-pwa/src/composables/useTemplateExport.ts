@@ -19,7 +19,7 @@ export function useTemplateExport() {
     try {
       // shareJson: nativ Cache-Datei + System-Share-Sheet, Web -> Blob-Download (roher <a download>-Blob
       // funktioniert in der nativen WebView NICHT).
-      await shareJson(`protokoll-${name}.json`, exportTemplate(template, FEATURE_VERSIONS), 'Vorlage exportieren')
+      await shareJson(`protokoll-${name}.json`, exportTemplate(template, FEATURE_VERSIONS), 'Protokollvorlage exportieren')
       return { ok: true }
     } catch (err) {
       const m = err instanceof Error ? err.message : String(err)
@@ -34,7 +34,7 @@ export function useTemplateExport() {
     if (sharing.value || !templates.length) return { ok: false }
     sharing.value = true
     try {
-      await shareJson('resqdocs-vorlagen.json', exportTemplates(templates, FEATURE_VERSIONS), 'Vorlagen exportieren')
+      await shareJson('resqdocs-vorlagen.json', exportTemplates(templates, FEATURE_VERSIONS), 'Protokollvorlagen exportieren')
       return { ok: true }
     } catch (err) {
       const m = err instanceof Error ? err.message : String(err)
@@ -43,7 +43,7 @@ export function useTemplateExport() {
       sharing.value = false
     }
   }
-  /** Sammlung mit gespeicherten Abschnitten und/oder Textbausteinen als Datei teilen; nur Vorlagen wie bisher. */
+  /** Sammlung mit Protokollbausteinen und/oder Textvorlagen als Datei teilen; nur Vorlagen wie bisher. */
   async function shareCollection(c: Collection): Promise<{ ok: boolean; error?: string }> {
     if (!c.blocks.length && !c.snippets.length) return shareTemplates(c.templates)
     if (sharing.value) return { ok: false }

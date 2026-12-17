@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Auswahl beim Import - eine oder mehrere Vorlagen, gespeicherte Abschnitte oder Textbausteine, egal ob Datei,
+ * Auswahl beim Import - eine oder mehrere Vorlagen, Protokollbausteine oder Textvorlagen, egal ob Datei,
  * Link, QR oder Einfügen. Gemeinsam für App (ImportChoiceDialog) und Online-Editor (ImportDialog), damit beide
  * gleich aussehen und sich gleich verhalten. Eine Liste je Art (ImportCollectionPick setzt sie zusammen).
  *
@@ -27,9 +27,9 @@ const props = withDefaults(
 const rows = defineModel<PickRow[]>('rows', { required: true })
 
 const WORTE: Record<PickArt, { eins: string; viele: string; neu: string; gibtEs: string; ersetzt: string }> = {
-  vorlage: { eins: 'Vorlage', viele: 'Vorlagen', neu: 'Als neue Vorlage', gibtEs: 'Eine Vorlage', ersetzt: 'die vorhandene Vorlage' },
-  abschnitt: { eins: 'gespeicherter Abschnitt', viele: 'gespeicherte Abschnitte', neu: 'Als neuer Abschnitt', gibtEs: 'Einen gespeicherten Abschnitt', ersetzt: 'den vorhandenen Abschnitt' },
-  textbaustein: { eins: 'Textbaustein', viele: 'Textbausteine', neu: 'Als neuer Textbaustein', gibtEs: 'Einen Textbaustein', ersetzt: 'den vorhandenen Textbaustein' },
+  vorlage: { eins: 'Protokollvorlage', viele: 'Protokollvorlagen', neu: 'Als neue Protokollvorlage', gibtEs: 'Eine Protokollvorlage', ersetzt: 'die vorhandene Protokollvorlage' },
+  abschnitt: { eins: 'Protokollbaustein', viele: 'Protokollbausteine', neu: 'Als neuer Protokollbaustein', gibtEs: 'Einen Protokollbaustein', ersetzt: 'den vorhandenen Protokollbaustein' },
+  textbaustein: { eins: 'Textvorlage', viele: 'Textvorlagen', neu: 'Als neue Textvorlage', gibtEs: 'Eine Textvorlage', ersetzt: 'die vorhandene Textvorlage' },
 }
 const w = computed(() => WORTE[props.art])
 

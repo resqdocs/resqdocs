@@ -33,18 +33,16 @@ test('„Aus Datei importieren…“ öffnet die Dateiauswahl direkt im selben T
   const t = tpl(templateIo)
   assert.ok(t.indexOf('Datei auswählen…') > 0 && t.indexOf('Datei auswählen…') < t.indexOf('Oder Text einfügen'))
   assert.match(t, /data-import-paste @click="load\(importText\)">Weiter</)
-  assert.match(tpl(libraryBar), /dataKind === 'file' \? 'Aus Datei importieren' : 'Daten'/)
+  assert.match(tpl(libraryBar), /dataKind === 'file' \? 'Aus Datei importieren' : dataKind === 'receive' \? 'Empfangen' : 'Daten'/, 'Empfangen heißt wie der Kasten oben im Tab Vorlagen')
   assert.match(tpl(libraryBar), /<p v-if="dataKind === 'export'"/, 'Erklärzeile zu Teilen/Export nur dort')
 })
 
-test('Hinweis nach dem Übernehmen nennt nur Tabs, in denen man gerade nicht ist', () => {
-  assert.equal(importOrt('vorlagen', 'protokolle'), 'keiner')
-  assert.equal(importOrt('vorlagen', 'einsatz'), 'vorlagen')
-  assert.equal(importOrt('bausteine', 'bausteine'), 'keiner')
-  assert.equal(importOrt('bausteine', 'protokolle'), 'bausteine')
-  assert.equal(importOrt('beide', 'protokolle'), 'nurBausteine')
-  assert.equal(importOrt('beide', 'bausteine'), 'nurVorlagen')
-  assert.equal(importOrt('beide', 'einstellungen'), 'beide')
+test('Hinweis nach dem Übernehmen nennt den Tab Vorlagen nur, wenn man nicht dort ist (alles liegt dort, 2026-12-16)', () => {
+  for (const ziel of ['vorlagen', 'bausteine', 'beide'] as const) {
+    assert.equal(importOrt(ziel, 'protokolle'), 'keiner')
+    assert.equal(importOrt(ziel, 'einsatz'), 'vorlagen')
+    assert.equal(importOrt(ziel, 'einstellungen'), 'vorlagen')
+  }
   // Der Dialog liest den geteilten Tab, App.vue schreibt ihn.
   assert.match(choice, /importOrt\(note\.value\.where, activeTab\.value\)/)
   assert.match(read('../App.vue'), /import \{ activeTab, type AppTab \} from '@\/composables\/useActiveTab'/)

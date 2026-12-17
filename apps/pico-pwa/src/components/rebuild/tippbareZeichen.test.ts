@@ -45,7 +45,7 @@ test('EIN Emoji-Filter am Dokument für den ganzen Einsatz, dazu das Feld für d
   for (const f of ['./EinsatzField.vue', './EinsatzSection.vue']) assert.doesNotMatch(read(f), /installEmojiFreeInput/)
 })
 
-test('ein Textbaustein wird im Einsatz ohne Emojis eingesetzt', () => {
+test('eine Textvorlage wird im Einsatz ohne Emojis eingesetzt', () => {
   // Kein Tippen, also kein input-Ereignis: Hier greift der Filter nicht von selbst.
   assert.match(read('./EinsatzField.vue'), /caseValues\.setCustom\(props\.node\.id, stripEmoji\(combined\)\)/)
 })

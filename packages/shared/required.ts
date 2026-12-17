@@ -5,6 +5,8 @@
 import type { Node, Field, FunctionNode, FieldFill } from './model.ts'
 import { defaultFill, isFilled, functionStatus } from './fill.ts'
 import { FUNCTION_REGISTRY } from './functions/registry.ts'
+import { clozeOf, clozeLeftovers } from './cloze.ts'
+import { ownTextOn, ownTextRequiredOpen } from './clozeOwn.ts'
 
 /** Liefert die Funktion nicht-leeren Ausgabetext? Zeilen (hasData) ODER Freitext (custom) ODER
  *  Standardtext (node.default) - deckt sich mit renderBody, damit Badge und Ausgabe nie widersprechen. */
@@ -30,5 +32,11 @@ export function countOpenRequired(node: Node, values: Record<string, FieldFill>)
   // Wie im Renderer gegen den AUSGANGSZUSTAND pruefen, nicht gegen einen fehlenden Eintrag: sonst
   // zaehlt ein UNO-Reverse-Abschnitt Pflichtfelder, die gar nicht in der Ausgabe stehen.
   if (node.excludable && (values[node.id] ?? defaultFill(node)).state === 'excluded') return 0
+  // Lückentext mit eigenem Text: die Lücken ruhen; offen ist er nur, wenn der Text leer ist und Pflicht-Lücken
+  // hat (clozeOwn.ts). Die Elemente unter dem Lückentext zählen wie immer.
+  const cloze = clozeOf(node)
+  if (cloze && ownTextOn(node, values)) {
+    return (ownTextRequiredOpen(node, values) ? 1 : 0) + clozeLeftovers(node, cloze).reduce((sum, child) => sum + countOpenRequired(child, values), 0)
+  }
   return node.children.reduce((sum, child) => sum + countOpenRequired(child, values), 0)
 }

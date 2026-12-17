@@ -67,3 +67,36 @@ test('Haken nach dem Speichern erlischt, sobald Name oder Stärke wieder geände
   assert.notEqual(librarySignature('Ramipril', '5 mg'), librarySignature('Ramipril', '10 mg'))
   assert.notEqual(librarySignature('Ramipril', ''), librarySignature('Ramipril plus', undefined))
 })
+
+test('Zusatz: Abweichung vom Bibliotheks-Eintrag bietet „Änderung speichern“, nur angezeigte Angaben zählen', async () => {
+  const { zusatzDiffers } = await import('./packageScanResult.ts')
+  const entry = { name: 'Apixaban', staerke: '5 mg', blutverduennung: 'noak', diabetes: '' }
+  // gleicher Stand, eigene Änderung: nichts anzubieten
+  assert.equal(libraryOffer({ entry, name: 'Apixaban', staerke: '5 mg', zusatz: { blutverduennung: 'noak', diabetes: '' }, edited: true }), null)
+  // abweichende Wahl: speichern anbieten
+  assert.equal(libraryOffer({ entry, name: 'Apixaban', staerke: '5 mg', zusatz: { blutverduennung: '' }, edited: true }), 'update')
+  // Maintainer 2026-12-08 (ersetzt „ohne eigene Änderung bleibt die Liste ruhig“ für den Zusatz): Ein übergebener
+  // Zusatz, der abweicht, lässt sich übertragen, auch ohne Merker dieser Sitzung. Die Karte übergibt nur den an der Zeile
+  // selbst angetippten (Merker an der Zeile, übersteht Neustart); nie berührte Angaben fehlen und zählen nicht.
+  assert.equal(libraryOffer({ entry, name: 'Apixaban', zusatz: { blutverduennung: 'vka' }, edited: false }), 'update')
+  // Bibliothek ohne Zusatz, im Einsatz gewählt: speichern anbieten
+  const ohne = { name: 'Metformin', staerke: '500 mg', blutverduennung: '', diabetes: '' }
+  assert.equal(libraryOffer({ entry: ohne, name: 'Metformin', zusatz: { diabetes: 'antidiabetikum' }, edited: false }), 'update')
+  assert.equal(libraryOffer({ entry: { name: 'Metformin', staerke: '' }, name: 'Metformin', zusatz: { diabetes: 'antidiabetikum' }, edited: false }), 'update', 'älterer Eintrag ohne Feld')
+  // Name aus dem Plan weicht ab, Zusatz gleich, nichts getippt: weiterhin ruhig
+  assert.equal(libraryOffer({ entry: ohne, name: 'Metformin 500 (Glucophage)', zusatz: { diabetes: '' }, edited: false }), null)
+  // Platzhalter-Name: auch bei abweichendem Zusatz nichts (erst einen Namen eintragen)
+  assert.equal(libraryOffer({ entry: ohne, name: 'PZN 01126111', zusatz: { diabetes: 'insulin' }, edited: false }), null)
+  // Nichts angetippt (zusatz undefined): Eintrag mit Markierung bleibt unangetastet
+  assert.equal(libraryOffer({ entry, name: 'Apixaban', staerke: '5 mg', zusatz: undefined, edited: false }), null)
+  // Noch nicht nachgeschlagen: nichts
+  assert.equal(libraryOffer({ entry: undefined, name: 'Metformin', zusatz: { diabetes: 'insulin' }, edited: false }), null)
+  // Angabe in der Vorlage aus: nicht verglichen
+  assert.equal(zusatzDiffers(entry, { diabetes: '' }), false)
+  assert.equal(zusatzDiffers({ name: 'X', staerke: '' }, { diabetes: 'insulin' }), true, 'älterer Eintrag ohne Feld = nein')
+  // unbekannte PZN mit eigenem Namen: übernehmen (der Zusatz reist mit, siehe pznLibrarySave)
+  assert.equal(libraryOffer({ entry: null, name: 'Marcumar', zusatz: { blutverduennung: 'vka' }, edited: false }), 'add')
+  // Haken erlischt, wenn sich der Zusatz ändert
+  assert.notEqual(librarySignature('A', '', { blutverduennung: 'noak' }), librarySignature('A', '', { blutverduennung: '' }))
+  assert.equal(librarySignature('A', '5 mg'), librarySignature('A', '5 mg'))
+})

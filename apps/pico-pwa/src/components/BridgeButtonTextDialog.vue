@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useStorage } from '@/storage/useStorage'
 import { ButtonRequiredError, TYPE_CHUNK_LIMIT } from '@/pico/picoClient'
 import { countChars } from '@/pico/typingProgress'
 import { checkStoredText, guardMessage, normalizeStoredText } from '@/pico/storedTextGuard'
 import { useButtonTextStatus } from '@/pico/useButtonTextStatus'
 import { buttonTextRequest, takeButtonTextRequest } from '@/pico/buttonTextEntry'
+import { BUTTON_TEXT_WARM_MS } from '@/pico/buttonTextReady'
 import { normalizeForTyping } from '@resqdocs/protocol-core/typeable'
 import { typingMarker } from '@resqdocs/protocol-core-ui/untypeableNotice'
 import UntypeableHint from '@resqdocs/protocol-core-ui/components/UntypeableHint.vue'
 import { bridgeOs } from '@/pico/targetDevice'
+import { BRIDGE_PAGE_TEXT as T } from '@resqdocs/protocol-core-ui/terms'
 
 /**
  * Text fuer den Knopf an der Bridge: ein schlichtes Textfeld. Der Text liegt auf der Bridge und wird
@@ -24,7 +26,7 @@ import { bridgeOs } from '@/pico/targetDevice'
  * Speichern ausdruecklich bestaetigt werden, weil dort sonst Patientendaten stehen.
  */
 const storage = useStorage()
-const { client, support, checking, info, summary, failReason, refresh, presumeOfflineIfDisconnected } = useButtonTextStatus()
+const { client, support, checking, info, summary, failReason, refresh, prepare, keepWarm, presumeOfflineIfDisconnected } = useButtonTextStatus()
 
 const dialog = ref<HTMLDialogElement | null>(null)
 const text = ref('')
@@ -57,9 +59,18 @@ const canSave = computed(
 function settle(): void {
   if (support.value === 'ok' && (fromCase.value || !info.value?.present)) loaded.value = true
 }
+// Beim Öffnen und bei „Erneut prüfen“: Verbindung und Sitzung (Nonce) gleich aufbauen, nicht erst beim Tipp mit
+// gedrücktem Knopf (buttonTextReady.ts). So braucht der Tipp nur noch den Auftrag, und ein Fehler steht früh da.
 async function recheck(): Promise<void> {
-  await refresh()
+  await prepare()
   settle()
+}
+
+// Solange das Fenster offen ist, die Verbindung halten (sonst nach 120 s Ruhe getrennt); nicht während eines Auftrags.
+let warmTimer: ReturnType<typeof setInterval> | null = null
+function stopWarm(): void {
+  if (warmTimer) clearInterval(warmTimer)
+  warmTimer = null
 }
 
 watch(buttonTextRequest, (wanted) => {
@@ -73,14 +84,20 @@ watch(buttonTextRequest, (wanted) => {
   presumeOfflineIfDisconnected()
   dialog.value?.showModal()
   void recheck()
+  stopWarm()
+  warmTimer = setInterval(() => {
+    if (!busy.value && document.visibilityState === 'visible') void keepWarm()
+  }, BUTTON_TEXT_WARM_MS)
 })
 
 function close(): void {
+  stopWarm()
   text.value = '' // nicht im Arbeitsspeicher liegen lassen
   loaded.value = false
   fromCase.value = false
   noPatientData.value = false
 }
+onBeforeUnmount(stopWarm)
 
 /** Fuehrt eine Aktion aus, die den gedrueckten Knopf braucht, und uebersetzt die Antwort in eine Meldung. */
 async function withButton(action: () => Promise<void>, okText: string): Promise<void> {
@@ -126,17 +143,21 @@ const remove = (): Promise<void> =>
   <dialog ref="dialog" class="modal modal-bottom sm:modal-middle" aria-label="Text für den Knopf an der Bridge" @close="close">
     <!-- Volle Hoehe nur mit Textfeld; sonst so hoch wie der Inhalt (kein leeres Blatt). Unten mindestens der
          uebliche Rand, auf dem iPhone der Bereich ueber dem Home-Balken. -->
+    <!-- Aufbau wie der Prototyp „Text auf dem Knopf“ (Maintainer 2026-12-08); Stapel mit space-y (WebKit). -->
     <div
-      class="modal-box relative flex max-h-none flex-col gap-3 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+      class="modal-box relative flex max-h-none flex-col space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
       :class="editing ? 'h-[85vh]' : ''"
+      data-button-text-dialog
     >
-      <button
-        type="button"
-        class="btn btn-ghost btn-sm btn-circle absolute right-2 top-2 min-h-11 min-w-11"
-        aria-label="Schließen"
-        @click="dialog?.close()"
-      >✕</button>
-      <h3 class="pr-10 text-base font-semibold">Text für den Knopf an der Bridge</h3>
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="text-lg font-bold leading-tight">{{ T.rowButtonText }}</h3>
+        <button type="button" class="btn btn-ghost btn-circle -mr-2 min-h-11 min-w-11 shrink-0 p-0" aria-label="Schließen" @click="dialog?.close()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="size-6" aria-hidden="true">
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+      </div>
+      <p class="text-[15px] leading-snug text-base-content/75">{{ T.btIntro }}</p>
 
       <!-- Erste Abfrage laeuft noch. -->
       <p v-if="support === 'unknown'" class="flex min-h-11 items-center gap-2 text-sm">
@@ -144,8 +165,8 @@ const remove = (): Promise<void> =>
       </p>
 
       <!-- Nicht verbunden oder aeltere Firmware: sagen, was los ist und was zu tun ist. -->
-      <div v-else-if="support !== 'ok'" class="flex flex-col gap-3">
-        <div class="flex items-start gap-3 rounded-lg bg-base-200 p-3">
+      <div v-else-if="support !== 'ok'" class="space-y-3">
+        <div class="flex items-start gap-3 rounded-2xl bg-base-200 p-3">
           <span class="grid size-8 shrink-0 place-items-center rounded-full text-white" :class="support === 'old' ? 'bg-warning' : 'bg-error'" aria-hidden="true">
             <svg v-if="support === 'old'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-5">
               <path d="M12 4v10M7.5 9.5 12 14l4.5-4.5M5 19h14" />
@@ -155,10 +176,10 @@ const remove = (): Promise<void> =>
               <path stroke-linecap="round" d="M4 4 20 20" />
             </svg>
           </span>
-          <div class="flex flex-col gap-1" role="status">
+          <div class="space-y-1" role="status">
             <p class="text-sm font-medium">{{ summary }}</p>
             <p v-if="support === 'old'" class="text-sm text-base-content/75">Das Update findest du unter Einstellungen bei der Bridge.</p>
-            <p v-else class="text-sm text-base-content/75">Verbinde dein Handy mit dem WLAN der Bridge und tippe dann auf „Erneut prüfen“.</p>
+            <p v-else class="text-sm text-base-content/75">Verbinde dein Handy mit der Bridge und tippe dann auf „Erneut prüfen“.</p>
             <p v-if="support === 'offline' && failReason" class="text-xs text-base-content/75">Technischer Grund: {{ failReason }}</p>
           </div>
         </div>
@@ -173,29 +194,23 @@ const remove = (): Promise<void> =>
       </div>
 
       <template v-else>
-        <p class="text-xs text-base-content/75">
-          <strong>Keine Patientendaten, keine Befehle.</strong> Der Text bleibt auf der Bridge gespeichert, bis du ihn
-          änderst oder entfernst. Laden, Speichern und Entfernen gehen nur, während du den Knopf an der Bridge gedrückt hältst.
-        </p>
-
         <!-- Liegt schon ein Text auf der Bridge, wird er erst geholt (mit gedruecktem Knopf). -->
-        <div v-if="!loaded" class="flex flex-col items-start gap-3">
-          <p class="text-sm">Halte den Knopf an der Bridge gedrückt und tippe dann auf „Von der Bridge laden“.</p>
-        </div>
+        <p v-if="!loaded" class="text-[15px]">{{ T.btLoadFirst }}</p>
         <template v-else>
           <p v-if="fromCase" class="text-sm">
             Aus dem Einsatz übernommen.
             <template v-if="info?.present">Beim Speichern ersetzt er den Text, der auf der Bridge liegt ({{ info.chars }} Zeichen).</template>
           </p>
+          <span class="block text-[15px] font-semibold">{{ T.btLabel }}</span>
           <textarea
             v-model="text"
-            class="textarea textarea-bordered w-full flex-1 text-base"
+            class="textarea textarea-bordered min-h-[150px] w-full flex-1 rounded-xl text-base"
             aria-label="Text, den die Bridge auf Knopfdruck tippt"
             placeholder="Text, den die Bridge auf Knopfdruck tippt …"
             data-emoji-free
           ></textarea>
-          <p class="text-xs" :class="tooLong ? 'text-error' : 'text-base-content/75'">
-            {{ chars }} von höchstens {{ TYPE_CHUNK_LIMIT }} Zeichen. Getippt wird mit deiner Tastatur-Einstellung und
+          <p class="text-[13px]" :class="tooLong ? 'text-error' : 'text-base-content/75'">
+            {{ T.btNoData }} {{ chars }} von höchstens {{ TYPE_CHUNK_LIMIT }} Zeichen, getippt mit Zielgerät und
             Tippgeschwindigkeit von jetzt.
           </p>
           <UntypeableHint :text="typed" :marker="marker" />
@@ -215,19 +230,27 @@ const remove = (): Promise<void> =>
           aria-live="polite"
         >{{ msg.text }}</p>
 
-        <div class="flex flex-wrap gap-2">
-          <button v-if="!loaded" class="btn btn-primary btn-sm min-h-11" type="button" :disabled="busy" @click="load">
-            <span v-if="busy" class="loading loading-spinner loading-sm"></span>
-            Von der Bridge laden
-          </button>
-          <button v-if="loaded" class="btn btn-primary btn-sm min-h-11" type="button" :disabled="!canSave" @click="save">
-            Auf der Bridge speichern
-          </button>
-          <button v-if="loaded && info?.present && !fromCase" class="btn btn-outline btn-error btn-sm min-h-11" type="button" :disabled="busy" @click="remove">
-            Von der Bridge entfernen
-          </button>
-          <button class="btn btn-ghost btn-sm ml-auto min-h-11" type="button" @click="dialog?.close()">Schließen</button>
+        <!-- Der Knopf an der Bridge ist der Nachweis: gedrückt halten und dabei hier tippen. -->
+        <div class="flex items-center gap-3 rounded-2xl border-2 border-primary/30 bg-primary/5 px-3.5 py-3" data-button-text-hold>
+          <span class="grid size-10 shrink-0 place-items-center rounded-full bg-primary/15 text-primary" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" class="size-6"><circle cx="12" cy="12" r="4" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></svg>
+          </span>
+          <span class="text-[15px] leading-snug">{{ T.btHold }}</span>
         </div>
+
+        <div class="grid gap-2.5" :class="loaded && !(info?.present && !fromCase) ? 'grid-cols-1' : 'grid-cols-2'">
+          <!-- Laden: solange der Text der Bridge noch nicht geholt ist, und danach zum Verwerfen eigener Änderungen. -->
+          <button v-if="!loaded || (info?.present && !fromCase)" class="btn btn-outline min-h-13 rounded-xl text-[15px]" type="button" :disabled="busy" data-button-text-load @click="load">
+            <span v-if="busy" class="loading loading-spinner loading-sm"></span>
+            {{ T.btLoad }}
+          </button>
+          <button class="btn btn-primary min-h-13 rounded-xl text-base" type="button" :disabled="!loaded || !canSave" data-button-text-save @click="save">
+            {{ T.save }}
+          </button>
+        </div>
+        <button v-if="loaded && info?.present && !fromCase" class="btn btn-ghost min-h-11 text-[15px] text-error" type="button" :disabled="busy" data-button-text-delete @click="remove">
+          {{ T.btDelete }}
+        </button>
       </template>
     </div>
     <form method="dialog" class="modal-backdrop"><button aria-label="Schließen">Schließen</button></form>

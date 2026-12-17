@@ -246,3 +246,139 @@ test('Kandidaten und Umbenennen berücksichtigen auch den abhängigen Standardwe
   const renamed = updateNode(r, 'transport', { id: 't2' })
   assert.equal((renamed.children[1] as Field).defaultWhen?.[0].fieldId, 't2')
 })
+
+// --- Verneinung „ist nicht“ (notOptions) ---------------------------------------------------------------------
+const nicht = (fieldId: string, notOptions: string[], extra: { custom?: true } = {}): Dependency => ({ conditions: [{ fieldId, options: [], notOptions, ...extra }] })
+
+test('Verneinung: trifft zu, wenn keine der Optionen gewählt ist; der Standardwert zählt als gewählt', () => {
+  const hinweis = field('hinweis', { default: 'Reanimation', defaultExcluded: true, dependsOn: nicht('rea', ['nein']) })
+  const r = box('root', [rea, hinweis])
+  assert.deepEqual([...hiddenByDependency(r, {})], ['hinweis'], 'Standard „nein“ ist gewählt: bleibt aus')
+  const an = syncDependencies(r, { rea: waehle('rea', 'ja') })
+  assert.ok(isAutoFill(an.hinweis))
+  assert.equal(render(r, an), 'ja\nReanimation')
+})
+
+test('Verneinung: ein nicht erhobenes Quellfeld löst nichts aus', () => {
+  const quelle = field('quelle', { options: ['wach', 'somnolent'], default: 'wach', excludable: true } as Partial<Field>)
+  const ziel = field('ziel', { default: 'GCS prüfen', defaultExcluded: true, dependsOn: nicht('quelle', ['wach']) })
+  const r = box('root', [quelle, ziel])
+  assert.deepEqual([...hiddenByDependency(r, { quelle: { state: 'excluded' } })], ['ziel'])
+  assert.equal(hiddenByDependency(r, { quelle: waehle('quelle', 'somnolent') }).size, 0)
+})
+
+test('Verneinung mit „individuell“: auch ein eigener Text verhindert die Bedingung', () => {
+  const atem = field('atem', { options: ['frei', 'verlegt'], default: 'frei', allowCustom: true })
+  const ziel = field('ziel', { default: 'x', defaultExcluded: true, dependsOn: nicht('atem', ['frei'], { custom: true }) })
+  const r = box('root', [atem, ziel])
+  assert.equal(hiddenByDependency(r, { atem: waehle('atem', 'verlegt') }).size, 0)
+  assert.deepEqual([...hiddenByDependency(r, { atem: waehle('atem', 'Stridor') })], ['ziel'], 'eigener Text: trifft nicht zu')
+  assert.deepEqual([...hiddenByDependency(r, {})], ['ziel'])
+})
+
+test('Verneinung ohne Option ist wie eine leere Bedingung wirkungslos; das Element startet auf „nicht erhoben“', () => {
+  // Leere Bedingungen sind wirkungslos. Für ältere Apps trägt eine gültige Verneinung den Platzhalter
+  // (LEGACY_GUARD_OPTION, Test weiter unten), damit sie auch in gemischten Regeln nie zutrifft.
+  for (const dependsOn of [nicht('rea', []), when('rea', [])]) {
+    const r = box('root', [rea, field('ziel', { default: 'x', defaultExcluded: true, dependsOn })])
+    const v: Values = { rea: waehle('rea', 'ja') }
+    assert.equal(syncDependencies(r, v), v)
+    assert.equal(render(r, v), 'ja', 'Element steht nicht in der Ausgabe')
+  }
+})
+
+test('Verneinung im abhängigen Standardwert', () => {
+  const ueb = field('ueb', { default: 'Übergabe an ZNA', defaultWhen: [{ fieldId: 'transport', options: [], notOptions: ['RTW'], value: 'keine Übergabe' }] })
+  const r = box('root', [transport, ueb])
+  assert.equal((resolveDefaults(r, {}).children[1] as Field).default, 'Übergabe an ZNA', 'Standard RTW: Regel greift nicht')
+  assert.equal((resolveDefaults(r, { transport: waehle('transport', 'Verbleib') }).children[1] as Field).default, 'keine Übergabe')
+})
+
+// --- Code-Review 2026-12-08: Platzhalter für ältere Apps, unbeantwortete Felder, ungültige Verneinungen ---------
+import { LEGACY_GUARD_OPTION, guardedCondition, guardTreeConditions } from './dependencies.ts'
+
+test('Verneinung greift erst, wenn im Feld etwas gewählt ist (Mehrfachauswahl ohne Vorauswahl)', () => {
+  const verl = field('verl', { options: ['keine', 'Kopf', 'Thorax'], multiple: true, defaultEmpty: true } as Partial<Field>)
+  const ziel = field('ziel', { default: 'Traumacheck durchgeführt', defaultExcluded: true, dependsOn: nicht('verl', ['keine']) })
+  const r = box('root', [verl, ziel])
+  assert.equal(syncDependencies(r, {}).ziel, undefined, 'unbeantwortet: nichts eingeschaltet')
+  assert.ok(isAutoFill(syncDependencies(r, { verl: { state: 'custom', value: 'Kopf', values: ['Kopf'] } }).ziel))
+})
+
+test('Platzhalter: verneinte und reine „individuell“-Bedingung tragen ihn, ältere Apps treffen ihn nie', () => {
+  assert.deepEqual(guardedCondition({ fieldId: 'q', options: [], notOptions: ['wach'] }).options, [LEGACY_GUARD_OPTION])
+  assert.deepEqual(guardedCondition({ fieldId: 'q', options: [], custom: true }).options, [LEGACY_GUARD_OPTION])
+  assert.deepEqual(guardedCondition({ fieldId: 'q', options: ['a', LEGACY_GUARD_OPTION], custom: true }).options, ['a'], 'mit echter Option kein Platzhalter')
+  assert.deepEqual(guardedCondition({ fieldId: 'q', options: ['a'] }).options, ['a'])
+  // Beide Listen: bleibt unverändert und damit ungültig, statt still zur Verneinung zu werden.
+  const beide = { fieldId: 'q', options: ['ja'], notOptions: ['ja'] }
+  assert.equal(guardedCondition(beide), beide)
+  const leer = { fieldId: 'q', options: ['wach'], notOptions: [] as string[] }
+  assert.equal(guardedCondition(leer), leer)
+  // So wertet eine App bis 2.5 aus: nur options, ohne den Platzhalter zu kennen. Er ist nie gewählt.
+  const alt = (options: string[], chosen: string[]): boolean => options.some((o) => o !== '' && chosen.includes(o))
+  assert.equal(alt([LEGACY_GUARD_OPTION], ['wach', 'somnolent', 'bewusstlos']), false)
+  // Neue App: der Platzhalter ändert nichts an der Auswertung.
+  const g = field('g', { default: 'x', defaultExcluded: true, dependsOn: { conditions: [guardedCondition({ fieldId: 'rea', options: [], notOptions: ['nein'] })] } })
+  assert.equal(hiddenByDependency(box('root', [rea, g]), { rea: waehle('rea', 'ja') }).size, 0)
+})
+
+test('ungültige Verneinungen wirken nicht (beide Listen gefüllt, nur leere Einträge)', () => {
+  for (const c of [{ fieldId: 'rea', options: ['ja'], notOptions: ['ja'] }, { fieldId: 'rea', options: [], notOptions: [''] }]) {
+    const r = box('root', [rea, field('z', { default: 'x', defaultExcluded: true, dependsOn: { conditions: [c] } })])
+    const v: Values = { rea: waehle('rea', 'ja') }
+    assert.equal(syncDependencies(r, v), v)
+    const v2: Values = { rea: waehle('rea', 'nein') }
+    assert.equal(syncDependencies(r, v2), v2)
+  }
+})
+
+test('guardTreeConditions: setzt den Platzhalter im ganzen Baum, lässt kaputte Bäume und Unverändertes in Ruhe', () => {
+  const tree = box('root', [rea, field('z', { dependsOn: { conditions: [{ fieldId: 'rea', options: [], notOptions: ['ja'] }] }, defaultWhen: [{ fieldId: 'rea', options: [], custom: true, value: 'y' }] })])
+  const out = guardTreeConditions(tree)
+  const z = out.children[1] as Field
+  assert.deepEqual(z.dependsOn?.conditions[0].options, [LEGACY_GUARD_OPTION])
+  assert.deepEqual(z.defaultWhen?.[0].options, [LEGACY_GUARD_OPTION])
+  assert.equal(out.children[0], rea, 'unveränderter Knoten bleibt derselbe')
+  assert.equal(guardTreeConditions(root), root)
+  assert.doesNotThrow(() => guardTreeConditions({ type: 'container', id: 'r', children: [null, { dependsOn: { conditions: [null] } }] }))
+})
+
+// „Wenn die Bedingung zutrifft: nicht erhoben“ (whenShown, ab 3.0.0, Maintainer 2026-12-14, Umfrage „Weg 1“): Das
+// Element erscheint beim Zutreffen, bleibt aber „nicht erhoben“, bis man es antippt.
+test('whenShown excluded: erscheint beim Zutreffen, bleibt nicht erhoben; Antippen nimmt es auf; Abwählen blendet aus', () => {
+  const perf = field('perf', { options: ['Perfusor 1'], defaultExcluded: true, dependsOn: { ...when('rea', ['ja']), whenShown: 'excluded' } })
+  const r = box('root', [rea, perf])
+  const vorher = syncDependencies(r, {})
+  assert.deepEqual([...hiddenByDependency(r, vorher)], ['perf'], 'ohne Zutreffen ausgeblendet')
+  const an = syncDependencies(r, { rea: waehle('rea', 'ja') })
+  assert.equal(an.perf, undefined, 'kein automatischer Haken: der Ausgangszustand „nicht erhoben“ gilt')
+  assert.equal(hiddenByDependency(r, an).size, 0, 'aber sichtbar')
+  assert.equal(render(r, an), 'ja', 'und nicht im Protokolltext')
+  // Antippen = Eingabe des Anwenders, bleibt auch beim nächsten Abgleich
+  const getippt = syncDependencies(r, { ...an, perf: { state: 'confirmed' } })
+  assert.equal(render(r, getippt), 'ja\nPerfusor 1')
+  const aus = syncDependencies(r, { rea: waehle('rea', 'nein') })
+  assert.deepEqual([...hiddenByDependency(r, aus)], ['perf'])
+})
+
+test('whenShown excluded ohne defaultExcluded: der Abgleich setzt „nicht erhoben“ selbst; ohne whenShown wie bisher erhoben', () => {
+  const ohneAus = field('perf', { options: ['Perfusor 1'], dependsOn: { ...when('rea', ['ja']), whenShown: 'excluded' } })
+  const r = box('root', [rea, ohneAus])
+  const an = syncDependencies(r, { rea: waehle('rea', 'ja') })
+  assert.ok(isAutoFill(an.perf) && an.perf.state === 'excluded', 'automatisch „nicht erhoben“')
+  assert.equal(hiddenByDependency(r, an).size, 0)
+  assert.equal(render(r, an), 'ja')
+  // Gegenprobe: dieselbe Vorlage ohne whenShown erhebt beim Zutreffen (Verhalten vor 3.0.0 bleibt)
+  const klassisch = box('root', [rea, field('perf', { options: ['Perfusor 1'], defaultExcluded: true, dependsOn: when('rea', ['ja']) })])
+  assert.equal(render(klassisch, syncDependencies(klassisch, { rea: waehle('rea', 'ja') })), 'ja\nPerfusor 1')
+})
+
+test('whenShown excluded am Abschnitt: der Abschnitt erscheint eingeklappt als „nicht erhoben“', () => {
+  const sec = box('sec', [field('p1', { options: ['Perfusor 1'] })], { title: 'Perfusoren', excludable: true, defaultExcluded: true, dependsOn: { ...when('rea', ['ja']), whenShown: 'excluded' } })
+  const r = box('root', [rea, sec])
+  const an = syncDependencies(r, { rea: waehle('rea', 'ja') })
+  assert.equal(hiddenByDependency(r, an).size, 0)
+  assert.equal(render(r, an), 'ja', 'Abschnitt nicht erhoben, nichts im Text')
+  assert.equal(render(r, syncDependencies(r, { ...an, sec: { state: 'confirmed' } })), 'ja\nPerfusor 1')
+})

@@ -27,8 +27,8 @@ function onDiagnostics(e: Event): void {
 </script>
 
 <template>
-  <section class="card bg-base-100 shadow">
-    <div class="card-body gap-3 p-4">
+  <!-- Steht eingeklappt unter „Hilfe und Technik“ (SettingsTab), deshalb ohne eigene Karte. -->
+  <div class="space-y-3">
       <h3 class="font-medium">Scanner für den Medikationsplan</h3>
       <template v-if="nativeAvailable">
         <p class="text-sm">
@@ -52,6 +52,5 @@ function onDiagnostics(e: Event): void {
         „Nativ" öffnet in der App einen eigenen Kamerabildschirm mit Zoom, Tippen zum Scharfstellen
         und Licht; gelesen wird mit ZXing-C++. Kamerabilder werden weder gespeichert noch übertragen.
       </p>
-    </div>
-  </section>
+  </div>
 </template>

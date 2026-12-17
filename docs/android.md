@@ -32,6 +32,12 @@ App-ID: `com.example.resqdocs` (identisch zu iOS). App-Name: `ResQDocs`.
   (Einstellungen → „Vibration", Stufen Aus bis Viel). Die Berechtigung steht nicht im Manifest der App,
   sie kommt beim Zusammenführen aus dem Manifest des Plugins `@capacitor/haptics`. Das Plugin nutzt nur
   den Vibrationsdienst des Systems, kein Netz und keine Google Play Services.
+- **Bluetooth** (`BLUETOOTH_SCAN` mit `neverForLocation`, `BLUETOOTH_CONNECT`, ab Android 12 mit Rückfrage
+  „Geräte in der Nähe“): nur wenn in Einstellungen → Bridge „Bluetooth“ gewählt ist, für die Suche nach der
+  Bridge und die Verbindung zu ihr. Die Standortberechtigungen, die das Plugin
+  `@capacitor-community/bluetooth-le` mitbringt, werden je Build-Typ entfernt (`src/debug|release/AndroidManifest.xml`);
+  Bluetooth zur Bridge geht deshalb erst ab Android 12. Das Plugin nutzt nur das Bluetooth des Systems, kein Netz
+  und keine Google Play Services.
 
 ## Voraussetzungen
 

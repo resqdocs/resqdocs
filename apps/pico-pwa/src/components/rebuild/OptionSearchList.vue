@@ -22,6 +22,7 @@ import { visibleOptions } from '@resqdocs/protocol-core/textSearch'
 import { useFullscreenKeyboard } from '@resqdocs/protocol-core-ui/fullscreenKeyboard'
 import { escapeIfTop } from '@resqdocs/protocol-core-ui/backLayer'
 import { useStorage } from '@/storage/useStorage'
+import SelectionRank from '@resqdocs/protocol-core-ui/components/SelectionRank.vue'
 
 const props = defineProps<{
   options: readonly string[]
@@ -31,6 +32,8 @@ const props = defineProps<{
   multiple?: boolean
   /** Mehrfachauswahl: gewaehlte Optionen. */
   selected?: readonly string[]
+  /** Mehrfachauswahl mit „Reihenfolge wie angeklickt“: Stelle jeder gewaehlten Option im Protokolltext (Nummern-Marke). */
+  ranks?: ReadonlyMap<string, number>
   /** Einfachauswahl: gewaehlte Option. */
   selectedOption?: string | null
   required?: boolean
@@ -227,6 +230,7 @@ function pickCustom(): void {
                 <label class="flex min-h-12 cursor-pointer items-center gap-3 py-2" @pointerdown="keepSearch" @pointerup="endTap" @pointercancel="endTap">
                   <input type="checkbox" class="checkbox shrink-0" checked @change="toggle(opt, $event)" />
                   <span class="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{{ opt }}</span>
+                  <SelectionRank v-if="ranks?.has(opt)" :n="ranks.get(opt)!" />
                 </label>
               </li>
               <li v-if="restVisible.length" class="pb-1 pt-3 text-xs font-semibold tracking-wide text-base-content/75 uppercase" aria-hidden="true">{{ query.trim() ? 'Treffer' : 'Alle' }}</li>

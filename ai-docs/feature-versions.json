@@ -84,6 +84,24 @@
       "minVersion": "2.1.0"
     },
     {
+      "prop": "selectionOrder",
+      "on": "field",
+      "de": "Reihenfolge wie angeklickt",
+      "en": "Order as clicked",
+      "note_de": "Bei Mehrfachauswahl: \"selectionOrder\": \"clicked\" gibt die gewählten Werte in der Reihenfolge aus, in der sie angetippt wurden (eine vorausgewählte Standard-Option zählt als zuerst gewählt; abgewählt und wieder angetippt kommt sie ans Ende). Ohne die Eigenschaft gilt die Reihenfolge der options. Ältere App-Versionen ordnen nach der Liste.",
+      "note_en": "with multi-select: \"selectionOrder\": \"clicked\" outputs the chosen values in the order they were tapped (a preselected default option counts as chosen first; deselected and tapped again it moves to the end). Without it the order of options applies. Older app versions order by the list.",
+      "minVersion": "3.0.0"
+    },
+    {
+      "prop": "pinnedOptions",
+      "on": "field",
+      "de": "Optionen immer vorn",
+      "en": "Options always first",
+      "note_de": "Bei Mehrfachauswahl: Teilmenge von options (exakte Texte). Gewählt stehen diese Optionen in der Ausgabe immer zuerst, untereinander in der Reihenfolge der options; danach die übrigen gewählten (nach der Liste oder mit selectionOrder wie angeklickt). Ältere App-Versionen ordnen wie ohne die Eigenschaft.",
+      "note_en": "with multi-select: subset of options (exact texts). When chosen, these options always come first in the output, among themselves in the order of options; then the other chosen ones (by the list, or as clicked with selectionOrder). Older app versions order as without it.",
+      "minVersion": "3.0.0"
+    },
+    {
       "prop": "defaultExcluded",
       "on": "field, container",
       "de": "Startet auf „nicht erhoben\"",
@@ -106,9 +124,19 @@
       "on": "field",
       "de": "Startet ohne Auswahl",
       "en": "Starts without selection",
-      "note_de": "Bei Mehrfachauswahl: keine Option ist vorausgewählt (z. B. Einsatzcodes). Ohne die Eigenschaft gilt die Standard-Option bzw. die oberste. Eine leere Auswahl gibt nichts aus; ein Pflichtfeld bleibt bis zur Auswahl offen.",
-      "note_en": "with multi-select: no option is preselected (e.g. dispatch codes). Without it the default option (or the first one) applies. An empty selection outputs nothing; a required field stays open until something is chosen.",
+      "note_de": "Bei Mehrfachauswahl: keine Option ist vorausgewählt (z. B. Einsatzcodes). Ohne die Eigenschaft gilt die Standard-Option bzw. die oberste. Eine leere Auswahl gibt nichts aus; ein Pflichtfeld bleibt bis zur Auswahl offen. Bei Einzelauswahl siehe die nächste Zeile.",
+      "note_en": "with multi-select: no option is preselected (e.g. dispatch codes). Without it the default option (or the first one) applies. An empty selection outputs nothing; a required field stays open until something is chosen. For single select see the next row.",
       "minVersion": "1.6.0"
+    },
+    {
+      "prop": "defaultEmpty",
+      "on": "field",
+      "unless": "multiple",
+      "de": "Einzelauswahl ohne Vorauswahl",
+      "en": "Single select without preselection",
+      "note_de": "defaultEmpty bei einer Einzelauswahl (options ohne multiple): keine Option ist vorausgewählt, ohne Auswahl gibt das Feld nichts aus; mit required bleibt es offen, bis eine Option gewählt ist. Ältere App-Versionen wählen die Standard-Option bzw. die oberste vor.",
+      "note_en": "defaultEmpty on a single select (options without multiple): no option is preselected, without a selection the field outputs nothing; with required it stays open until an option is chosen. Older app versions preselect the default option (or the first one).",
+      "minVersion": "3.0.0"
     },
     {
       "prop": "customMultiline",
@@ -133,8 +161,8 @@
       "on": "field, container, function",
       "de": "Abhängigkeit",
       "en": "Dependency",
-      "note_de": "Das Element erscheint im Einsatz erst, wenn die Bedingungen zutreffen; vorher ist es ausgeblendet und steht nicht in der Ausgabe. Form: { \"conditions\": [ { \"fieldId\": \"<id eines Feldes mit options>\", \"options\": [\"<exakter Options-Text>\"] } ] }. Eine Bedingung trifft zu, wenn im Feld eine der options gewählt ist. Mehrere Bedingungen (höchstens drei) müssen alle zutreffen; mit \"match\": \"any\" genügt eine. Immer zusammen mit defaultExcluded: true setzen (am Container zusätzlich excludable: true), nicht zusammen mit required. Ältere App-Versionen ignorieren die Angabe: dort startet das Element auf „nicht erhoben\" und wird von Hand eingeschaltet.",
-      "note_en": "The element only appears during a case once the conditions are met; until then it is hidden and not in the output. Shape: { \"conditions\": [ { \"fieldId\": \"<id of a field with options>\", \"options\": [\"<exact option text>\"] } ] }. A condition is met when one of the options is chosen in that field. Several conditions (at most three) must all be met; with \"match\": \"any\" one is enough. Always set together with defaultExcluded: true (on a container also excludable: true), not together with required. Older app versions ignore it: there the element starts as \"not assessed\" and is switched on by hand.",
+      "note_de": "Das Element erscheint im Einsatz erst, wenn die Bedingungen zutreffen; vorher ist es ausgeblendet und steht nicht in der Ausgabe. Form: { \"conditions\": [ { \"fieldId\": \"<id eines Feldes mit options>\", \"options\": [\"<exakter Options-Text>\"] } ] }. Eine Bedingung trifft zu, wenn im Feld eine der options gewählt ist; mit \"custom\": true auch, wenn dort ein eigener Text („individuell“) steht (ab App-Version 3.0.0, nur bei Feldern mit allowCustom; ohne weitere Optionen steht in options nur der Platzhalter \"(braucht neuere ResQDocs-App)\", ältere Versionen werten nur options). Verneinung „ist nicht“ (ab App-Version 3.0.0): die Liste \"notOptions\" setzen und in options nur den Platzhalter \"(braucht neuere ResQDocs-App)\" ({ \"fieldId\": \"…\", \"options\": [\"(braucht neuere ResQDocs-App)\"], \"notOptions\": [\"<Options-Text>\"] }); die Bedingung trifft zu, wenn im Feld etwas gewählt ist, aber keine dieser Optionen (mit \"custom\": true auch kein eigener Text). Ein nicht erhobenes oder unbeantwortetes Feld löst auch eine Verneinung nicht aus. Ältere Versionen treffen den Platzhalter nie und lassen das Element aus. Echte Optionen neben notOptions machen die Bedingung ungültig. Mehrere Bedingungen (höchstens drei) müssen alle zutreffen; mit \"match\": \"any\" genügt eine. Mit \"whenShown\": \"excluded\" (ab App-Version 3.0.0) erscheint das Element beim Zutreffen, bleibt aber „nicht erhoben“, bis der Anwender es antippt. Immer zusammen mit defaultExcluded: true setzen (am Container zusätzlich excludable: true), nicht zusammen mit required. Ältere App-Versionen ignorieren die Angabe: dort startet das Element auf „nicht erhoben\" und wird von Hand eingeschaltet.",
+      "note_en": "The element only appears during a case once the conditions are met; until then it is hidden and not in the output. Shape: { \"conditions\": [ { \"fieldId\": \"<id of a field with options>\", \"options\": [\"<exact option text>\"] } ] }. A condition is met when one of the options is chosen in that field; with \"custom\": true also when that field holds its own text (\"custom\", from app version 3.0.0, only for fields with allowCustom; without further options, options holds only the placeholder \"(braucht neuere ResQDocs-App)\", older versions only evaluate options). Negation \"is not\" (from app version 3.0.0): set the list \"notOptions\" and put only the placeholder \"(braucht neuere ResQDocs-App)\" into options ({ \"fieldId\": \"…\", \"options\": [\"(braucht neuere ResQDocs-App)\"], \"notOptions\": [\"<option text>\"] }); the condition is met when something is chosen in the field but none of these options (with \"custom\": true also no own text). A field that was not assessed or not answered does not trigger a negation either. Older versions never match the placeholder and leave the element out. Real options next to notOptions make the condition invalid. Several conditions (at most three) must all be met; with \"match\": \"any\" one is enough. With \"whenShown\": \"excluded\" (from app version 3.0.0) the element appears when the conditions are met but stays \"not assessed\" until the user taps it. Always set together with defaultExcluded: true (on a container also excludable: true), not together with required. Older app versions ignore it: there the element starts as \"not assessed\" and is switched on by hand.",
       "minVersion": "1.11.0"
     },
     {
@@ -142,9 +170,54 @@
       "on": "field",
       "de": "Anderer Standardwert",
       "en": "Conditional default",
-      "note_de": "Solange eine Bedingung zutrifft, gilt ein anderer Standardwert als default. Form: [ { \"fieldId\": \"<id eines Feldes mit options>\", \"options\": [\"<exakter Options-Text>\"], \"value\": \"<Standardwert in diesem Fall>\" } ]. Die erste zutreffende Regel gilt (höchstens fünf). Hat das Feld selbst options, muss value eine davon sein. Eigene Eingaben des Anwenders gehen vor. Ältere App-Versionen ignorieren die Angabe und nehmen default.",
-      "note_en": "While a condition is met, a different default applies instead of default. Shape: [ { \"fieldId\": \"<id of a field with options>\", \"options\": [\"<exact option text>\"], \"value\": \"<default in this case>\" } ]. The first matching rule applies (at most five). If the field itself has options, value must be one of them. The user's own input takes precedence. Older app versions ignore it and use default.",
+      "note_de": "Solange eine Bedingung zutrifft, gilt ein anderer Standardwert als default. Form: [ { \"fieldId\": \"<id eines Feldes mit options>\", \"options\": [\"<exakter Options-Text>\"], \"value\": \"<Standardwert in diesem Fall>\" } ]. Die erste zutreffende Regel gilt (höchstens fünf). Hat das Feld selbst options, muss value eine davon sein. Eigene Eingaben des Anwenders gehen vor. Eine Regel kann wie bei dependsOn verneint sein (\"notOptions\", ab App-Version 3.0.0). Ältere App-Versionen ignorieren die Angabe und nehmen default.",
+      "note_en": "While a condition is met, a different default applies instead of default. Shape: [ { \"fieldId\": \"<id of a field with options>\", \"options\": [\"<exact option text>\"], \"value\": \"<default in this case>\" } ]. The first matching rule applies (at most five). If the field itself has options, value must be one of them. The user's own input takes precedence. A rule can be negated as with dependsOn (\"notOptions\", from app version 3.0.0). Older app versions ignore it and use default.",
       "minVersion": "1.11.0"
+    },
+    {
+      "prop": "dependsOn.whenShown",
+      "on": "field, container, function",
+      "de": "Wenn die Bedingung zutrifft: nicht erhoben",
+      "en": "When the condition is met: not assessed",
+      "note_de": "Mit \"whenShown\": \"excluded\" in dependsOn erscheint das Element, sobald die Bedingungen zutreffen, bleibt aber „nicht erhoben“, bis der Anwender es antippt (für Elemente, die dann relevant werden können, nicht müssen). Ohne die Angabe wird es beim Zutreffen erhoben. Ältere App-Versionen ignorieren die Angabe und erheben das Element beim Zutreffen wie bisher.",
+      "note_en": "With \"whenShown\": \"excluded\" in dependsOn the element appears once the conditions are met but stays \"not assessed\" until the user taps it (for elements that may become relevant, not must). Without it the element is assessed when the condition is met. Older app versions ignore it and assess the element when the condition is met, as before.",
+      "minVersion": "3.0.0"
+    },
+    {
+      "prop": "dependsOn.conditions[].notOptions",
+      "on": "field, container, function",
+      "de": "Verneinte Bedingung",
+      "en": "Negated condition",
+      "note_de": "Bedingung „ist nicht“ (siehe dependsOn). options enthält dann nur den Platzhalter „(braucht neuere ResQDocs-App)“, den die App selbst setzt; ältere Apps werten die Bedingung so nie aus und lassen das Element aus.",
+      "note_en": "Condition \"is not\" (see dependsOn). options then only holds the placeholder \"(braucht neuere ResQDocs-App)\", which the app sets itself; older apps therefore never match the condition and leave the element out.",
+      "minVersion": "3.0.0"
+    },
+    {
+      "prop": "dependsOn.conditions[].custom",
+      "on": "field, container, function",
+      "de": "Bedingung „individuell“",
+      "en": "Condition \"custom\"",
+      "note_de": "Bedingung trifft auch bei eigenem Text zu (siehe dependsOn). Ohne weitere Optionen enthält options den Platzhalter „(braucht neuere ResQDocs-App)“.",
+      "note_en": "Condition also matches own text (see dependsOn). Without further options, options holds the placeholder \"(braucht neuere ResQDocs-App)\".",
+      "minVersion": "3.0.0"
+    },
+    {
+      "prop": "defaultWhen[].notOptions",
+      "on": "field",
+      "de": "Verneinte Standardwert-Regel",
+      "en": "Negated conditional default",
+      "note_de": "Regel „ist nicht“ (siehe defaultWhen); ältere Apps übergehen sie und nehmen default.",
+      "note_en": "Rule \"is not\" (see defaultWhen); older apps skip it and use default.",
+      "minVersion": "3.0.0"
+    },
+    {
+      "prop": "defaultWhen[].custom",
+      "on": "field",
+      "de": "Standardwert-Regel „individuell“",
+      "en": "Conditional default \"custom\"",
+      "note_de": "Regel trifft auch bei eigenem Text zu (siehe defaultWhen).",
+      "note_en": "Rule also matches own text (see defaultWhen).",
+      "minVersion": "3.0.0"
     },
     {
       "prop": "config.lineEnd",
@@ -156,11 +229,47 @@
       "minVersion": "1.12.0"
     },
     {
+      "prop": "config.zusatzDiabetes",
+      "on": "function",
+      "de": "Zusatz zum Plan: Diabetes",
+      "en": "Note above the list: diabetes",
+      "note_de": "Nur Medikationsplan (Funktionskonfiguration): true gibt zum Plan eine eigene Zeile „Zusatz: Diabetes …“ aus (Bezeichnung: config.zusatzLabel, Stelle: config.zusatzPosition), sobald ein Präparat im Plan als Diabetes-Mittel markiert ist (Markierung aus der PZN-Bibliothek der App; Typ wählt man im Einsatz, „insulinpflichtig“ folgt aus Insulin im Plan). Trifft nichts zu, entfällt die Zeile. Ältere App-Versionen geben keine Zeile aus",
+      "note_en": "Medication list only (function configuration): true outputs a line \"Zusatz: Diabetes …\" before the list as soon as a medication in the list is marked as a diabetes drug (marking comes from the app's PZN library; the type is chosen during the case, \"insulinpflichtig\" follows from insulin in the list). If nothing applies, the line is left out. Older app versions output no line",
+      "minVersion": "3.0.0"
+    },
+    {
+      "prop": "config.zusatzBlutverduennung",
+      "on": "function",
+      "de": "Zusatz zum Plan: Blutverdünnung",
+      "en": "Note above the list: anticoagulation",
+      "note_de": "Nur Medikationsplan (Funktionskonfiguration): true gibt zum Plan „Blutverdünnung: NOAK (Wirkstoff), Vitamin-K-Antagonist (…), Heparin (…), Thrombozytenhemmer (…)“ in der Zeile „Zusatz“ aus, sobald ein so markiertes Präparat im Plan steht. Trifft nichts zu, entfällt die Zeile. Ältere App-Versionen geben keine Zeile aus",
+      "note_en": "Medication list only (function configuration): true outputs \"Blutverdünnung: NOAK (substance), Vitamin-K-Antagonist (…), Heparin (…), Thrombozytenhemmer (…)\" in the \"Zusatz\" line before the list as soon as a medication marked that way is in the list. If nothing applies, the line is left out. Older app versions output no line",
+      "minVersion": "3.0.0"
+    },
+    {
+      "prop": "config.zusatzLabel",
+      "on": "function",
+      "de": "Zusatz zum Plan: Bezeichnung",
+      "en": "Note on the list: label",
+      "note_de": "Nur Medikationsplan, nur zusammen mit zusatzDiabetes oder zusatzBlutverduennung: Text vor dem Doppelpunkt der Zusatz-Zeile, z. B. \"CAVE\" -> „CAVE: Diabetes Typ 2, …“. Fehlt oder leer = „Zusatz“. Einzeilig, ohne Doppelpunkt am Ende. Ältere App-Versionen geben „Zusatz“ aus bzw. keine Zeile",
+      "note_en": "Medication list only, only together with zusatzDiabetes or zusatzBlutverduennung: text before the colon of the note line, e.g. \"CAVE\" -> \"CAVE: Diabetes Typ 2, …\". Missing or empty = \"Zusatz\". Single line, no colon at the end. Older app versions output \"Zusatz\" or no line",
+      "minVersion": "3.0.0"
+    },
+    {
+      "prop": "config.zusatzPosition",
+      "on": "function",
+      "de": "Zusatz zum Plan: Stelle",
+      "en": "Note on the list: position",
+      "note_de": "Nur Medikationsplan: \"before\" (Standard, eigene Zeile vor dem ersten Medikament) oder \"after\" (eigene Zeile nach dem letzten Medikament). Gilt für untereinander und hintereinander; Präfix/Suffix je Zeile betreffen die Zusatz-Zeile nicht. Ältere App-Versionen setzen die Zeile davor bzw. geben keine aus",
+      "note_en": "Medication list only: \"before\" (default, own line before the first medication) or \"after\" (own line after the last medication). Applies to stacked and one-line layout; per-row prefix/suffix do not apply to the note line. Older app versions put the line before or output none",
+      "minVersion": "3.0.0"
+    },
+    {
       "prop": "cloze",
       "on": "container",
       "de": "Lückentext",
       "en": "Cloze text",
-      "note_de": "Der Abschnitt gibt einen frei geschriebenen Text aus, in dem Felder und Funktionen als Lücken stehen. Form: { \"parts\": [ \"Patient ist \", { \"gap\": \"<id>\" }, \".\" ] } – Strings sind fester Text, { \"gap\": \"<id>\" } ist eine Lücke. Die id gehört zu einem Feld oder einer Funktion: einem Kind des Abschnitts (die Lücke fragt den Wert ab) oder einem Element an anderer Stelle der Vorlage (die Lücke übernimmt dessen Wert). In der Lücke steht nur der Wert, ohne Titel. Beim Ausfüllen kommt jede Lücke der Reihe nach dran. Ältere App-Versionen ignorieren die Angabe und zeigen die Kinder als normale Feldliste.",
+      "note_de": "Der Abschnitt gibt einen frei geschriebenen Text aus, in dem Felder und Funktionen als Lücken stehen. Form: { \"parts\": [ \"Patient ist \", { \"gap\": \"<id>\" }, \".\" ] } – Strings sind fester Text, { \"gap\": \"<id>\" } ist eine Lücke. Die id gehört zu einem Feld oder einer Funktion: einem Kind des Abschnitts (die Lücke fragt den Wert ab) oder einem Element an anderer Stelle der Protokollvorlage (die Lücke übernimmt dessen Wert). In der Lücke steht nur der Wert, ohne Titel. Beim Ausfüllen kommt jede Lücke der Reihe nach dran. Ältere App-Versionen ignorieren die Angabe und zeigen die Kinder als normale Feldliste.",
       "note_en": "The section outputs free-form text in which fields and functions appear as gaps. Shape: { \"parts\": [ \"Patient is \", { \"gap\": \"<id>\" }, \".\" ] } – strings are fixed text, { \"gap\": \"<id>\" } is a gap. The id belongs to a field or function: a child of the section (the gap asks for the value) or an element elsewhere in the template (the gap shows that element's value). A gap contains only the value, without the title. When filling in, every gap comes up in order. Older app versions ignore it and show the children as a regular field list.",
       "minVersion": "2.0.0"
     }
@@ -225,6 +334,12 @@
       "de": "BMI",
       "en": "BMI",
       "minVersion": "1.12.0"
+    },
+    {
+      "kind": "perrla",
+      "de": "PERRLA",
+      "en": "PERRLA",
+      "minVersion": "3.0.0"
     }
   ]
 }

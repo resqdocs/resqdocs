@@ -3,7 +3,8 @@
 // Texte und bekannte PZN an das Plugin, und jeder Code der Liste wird wie das Einzelergebnis dekodiert.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildPluginScanOptions, mapPluginResult, type ScannerTheme } from './nativeScanner.ts'
+import { buildPluginScanOptions, createNativeScanRunner, mapPluginResult, type PluginResult, type ScannerTheme } from './nativeScanner.ts'
+import type { OwnScreenGate } from '../backup/autoBackupTrigger.ts'
 import { BMP_PROFILE, PACKAGE_PROFILE, QR_PROFILE } from './scanProfiles.ts'
 
 const b64 = (latin1: string): string => Buffer.from(latin1, 'latin1').toString('base64')
@@ -138,4 +139,99 @@ test('verweigert und Fehler: unveraendert', () => {
     message: 'Scan fehlgeschlagen',
     diag: '',
   })
+})
+
+// Gemerkter Zoom je Scan-Art: Der zuletzt selbst eingestellte Zoom geht als rememberedZoom an den Scanner, der ihn
+// sofort setzt (kein Start-Zoom, kein verzoegerter Sprung). Zurueck kommt der Zoom nur zum Merken, wenn der Nutzer
+// selbst gezoomt hat.
+test('Optionen: gemerkter Zoom geht als rememberedZoom mit, ohne ihn bleibt der Aufruf wie bisher', () => {
+  const ohne = buildPluginScanOptions(BMP_PROFILE, {}, THEME)
+  assert.equal('rememberedZoom' in ohne, false)
+  const mit = buildPluginScanOptions(BMP_PROFILE, { rememberedZoom: 1.8 }, THEME)
+  assert.equal(mit.rememberedZoom, 1.8)
+  // Die Start-Zoom-Verzoegerung des Profils geht weiter mit; der Scanner laesst sie bei gemerktem Zoom weg.
+  assert.equal(mit.startZoomDelayMs, BMP_PROFILE.startZoomDelayMs)
+  // Auch mit Mehrfach-Schalter (Packung).
+  assert.equal(buildPluginScanOptions(PACKAGE_PROFILE, { multi: MULTI, rememberedZoom: 0.6 }, THEME).rememberedZoom, 0.6)
+  // Unbrauchbare Werte gehen nicht mit.
+  for (const bad of [undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY, 1000]) {
+    assert.equal('rememberedZoom' in buildPluginScanOptions(QR_PROFILE, { rememberedZoom: bad }, THEME), false, String(bad))
+  }
+})
+
+test('Profile haben feste, verschiedene Kennungen fuer den gemerkten Zoom', () => {
+  assert.equal(PACKAGE_PROFILE.id, 'packung')
+  assert.equal(BMP_PROFILE.id, 'medikationsplan')
+  assert.equal(QR_PROFILE.id, 'qr')
+})
+
+test('Ergebnis: userZoom nur, wenn der Nutzer selbst gezoomt hat (Treffer, Mehrfach-Treffer, Abbruch)', () => {
+  const found = { status: 'found' as const, format: 'QR_CODE', bytesBase64: b64('x'), text: 'x', diag: '' }
+  // Selbst gezoomt: Wert kommt mit, auf zwei Stellen gerundet (Android liefert Float -> Double).
+  assert.equal((mapPluginResult({ ...found, zoom: 2.4000000953674316, userZoomed: true }, 'utf-8') as { userZoom?: number }).userZoom, 2.4)
+  // Nicht selbst gezoomt: der Zoom (Start-Zoom oder gemerkter) wird nicht neu gemerkt.
+  const nicht = mapPluginResult({ ...found, zoom: 2, userZoomed: false }, 'utf-8')
+  assert.deepStrictEqual(nicht, { status: 'found', raw: 'x', format: 'qrcode', diag: '' })
+  // Mehrfach-Treffer und Abbruch tragen den Zoom ebenso.
+  const item = { format: 'PZN', bytesBase64: b64('-07654321'), text: '-07654321' }
+  const many = mapPluginResult({ status: 'found', ...item, items: [item], multiOn: true, zoom: 1.5, userZoomed: true }, 'iso-8859-1')
+  assert.equal((many as { userZoom?: number }).userZoom, 1.5)
+  assert.deepStrictEqual(mapPluginResult({ status: 'cancelled', diag: '', zoom: 0.6, userZoomed: true }, 'iso-8859-1'), {
+    status: 'cancelled',
+    diag: '',
+    userZoom: 0.6,
+  })
+  // Ohne Kamera (kein zoom) oder mit kaputtem Wert: nichts zu merken.
+  assert.deepStrictEqual(mapPluginResult({ status: 'cancelled', diag: '', userZoomed: true }, 'iso-8859-1'), { status: 'cancelled', diag: '' })
+  assert.deepStrictEqual(mapPluginResult({ status: 'cancelled', diag: '', zoom: Number.NaN, userZoomed: true }, 'iso-8859-1'), { status: 'cancelled', diag: '' })
+})
+
+// Zweiter Scan (Testerfund Android 2.6.0): Blieb die Antwort des Scanners aus, hing das Overlay und der Knopf „QR-Code
+// scannen“ tat bis zum Neustart nichts. Ein neuer Scan löst den hängenden ab; zählt nur noch der neueste.
+function fakeGate(): { gate: OwnScreenGate; held: () => number } {
+  let n = 0
+  const gate: OwnScreenGate = {
+    hold() {
+      n++
+      let done = false
+      return () => {
+        if (done) return
+        done = true
+        n--
+      }
+    },
+    background: () => true,
+    foreground: () => true,
+    isOpen: () => n > 0,
+  }
+  return { gate, held: () => n }
+}
+
+test('Runner: ein neuer Scan löst einen hängenden ab, dessen späte Antwort wird verworfen', async () => {
+  const answers: ((r: PluginResult) => void)[] = []
+  const { gate, held } = fakeGate()
+  const run = createNativeScanRunner(() => new Promise<PluginResult>((res) => answers.push(res)), gate)
+  const first = run(QR_PROFILE)
+  assert.equal(held(), 1)
+  const second = run(QR_PROFILE)
+  assert.equal(answers.length, 2, 'der zweite Tipp startet den Scanner wirklich neu')
+  assert.equal(held(), 1, 'der hängende Scan hält die Sicherung nicht mehr fest')
+  answers[1]({ status: 'found', format: 'QR_CODE', bytesBase64: b64('https://resq.li/abcde'), text: '' })
+  assert.deepEqual(await second, { status: 'found', raw: 'https://resq.li/abcde', format: 'qrcode', diag: '' })
+  assert.equal(held(), 0)
+  // Die Antwort des alten Aufrufs kommt doch noch: sie zählt nicht.
+  answers[0]({ status: 'found', format: 'QR_CODE', bytesBase64: b64('alt'), text: '' })
+  assert.deepEqual(await first, { status: 'superseded' })
+  assert.equal(held(), 0)
+})
+
+test('Runner: ohne Ablösung bleibt das Ergebnis wie bisher, auch Fehler und Abbruch', async () => {
+  const { gate, held } = fakeGate()
+  const cancel = createNativeScanRunner(async () => ({ status: 'cancelled' }), gate)
+  assert.deepEqual(await cancel(QR_PROFILE), { status: 'cancelled', diag: '' })
+  const broken = createNativeScanRunner(async () => { throw new Error('kaputt') }, gate)
+  assert.deepEqual(await broken(QR_PROFILE), { status: 'error', message: 'kaputt', diag: '' })
+  const themed = createNativeScanRunner(async (o) => ({ status: 'cancelled', diag: o.theme?.primary ?? '' }), gate)
+  assert.deepEqual(await themed(QR_PROFILE, {}, () => THEME), { status: 'cancelled', diag: THEME.primary })
+  assert.equal(held(), 0)
 })

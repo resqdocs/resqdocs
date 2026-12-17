@@ -17,7 +17,8 @@ import NetworkExtension
  * Fortschritt danach wieder zeigen können. So merkt sich iOS das Netz wie ein von Hand gewähltes und
  * tritt ihm beim nächsten Mal von selbst bei. leave() nimmt es wieder aus den bekannten Netzen.
  *
- * join({ ssidPrefix, passphrase }) -> { status: "applied" | "cancelled" | "unsupported" | "failed", detail? }
+ * join({ ssidPrefix, passphrase, ssid? }) -> { status: "applied" | "cancelled" | "unsupported" | "failed", detail? }
+ * (ssid: genau dieses Netz einer bekannten Bridge statt des Präfixes)
  * leave()                          -> {}
  * status()                         -> { supported: Bool, held: Bool }
  *
@@ -52,7 +53,13 @@ public class BridgeWifiPlugin: CAPPlugin, CAPBridgedPlugin {
         // Der Simulator hat kein WLAN-Modul; die Anfrage endet dort immer mit einem internen Fehler.
         call.resolve(["status": "unsupported"])
         #else
-        let configuration = NEHotspotConfiguration(ssidPrefix: ssidPrefix, passphrase: passphrase, isWEP: false)
+        // Bekannte Bridge („meine Bridges“): genau ihr Netz anfragen (iOS fragt je Netz einmal nach). Nur ein Name mit
+        // dem Präfix zählt; sonst wie bisher per Präfix (die App fällt auch dorthin zurück, wenn das Netz nicht da ist).
+        let ssid = call.getString("ssid") ?? ""
+        let exact = ssid.hasPrefix(ssidPrefix) && ssid.count > ssidPrefix.count
+        let configuration = exact
+            ? NEHotspotConfiguration(ssid: ssid, passphrase: passphrase, isWEP: false)
+            : NEHotspotConfiguration(ssidPrefix: ssidPrefix, passphrase: passphrase, isWEP: false)
         configuration.joinOnce = false
         NEHotspotConfigurationManager.shared.apply(configuration) { applyError in
             guard let error = applyError as NSError? else {

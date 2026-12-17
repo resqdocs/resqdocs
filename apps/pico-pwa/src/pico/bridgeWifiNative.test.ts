@@ -43,6 +43,9 @@ test('iOS: lokal registriert und im Xcode-Projekt', () => {
 test('iOS: Beitritt per Präfix, Netz bleibt auch im Hintergrund (joinOnce aus), Fähigkeit eingetragen', () => {
   const src = code(swift)
   assert.match(src, /NEHotspotConfiguration\(ssidPrefix: ssidPrefix, passphrase: passphrase, isWEP: false\)/)
+  // Bekannte Bridge („meine Bridges“): genau ihr Netz, nur mit dem Präfix im Namen; sonst per Präfix.
+  assert.match(src, /let exact = ssid\.hasPrefix\(ssidPrefix\) && ssid\.count > ssidPrefix\.count/)
+  assert.match(src, /NEHotspotConfiguration\(ssid: ssid, passphrase: passphrase, isWEP: false\)/)
   assert.match(src, /configuration\.joinOnce = false/)
   assert.doesNotMatch(src, /joinOnce = true/)
   assert.match(src, /case \.userDenied:\s*call\.resolve\(\["status": "cancelled"\]\)/)
@@ -89,4 +92,22 @@ test('keine Standortberechtigung, keine Google-Dienste, kein Abfragen des WLAN-N
 
 test('das Plugin selbst spricht mit niemandem', () => {
   for (const src of [code(kotlin), code(swift)]) assert.doesNotMatch(src, /https?:\/\/|URLSession|HttpURLConnection|OkHttp|openConnection/)
+})
+
+test('Android: bekannte Bridge gezielt (Name + BSSID, mit Zeitlimit), sonst Namensanfang', () => {
+  const src = code(kotlin)
+  assert.match(src, /val exact = ssid\.startsWith\(prefix\) && ssid\.length > prefix\.length && bssid != null/)
+  assert.match(src, /if \(exact\) builder\.setSsid\(ssid\)\.setBssid\(bssid\)/)
+  // Zeitlimit nur, wenn diese App das Netz schon einmal gezielt verbunden hat (sonst liefe es während der
+  // Rückfrage des Systems ab).
+  assert.match(src, /val timed = exact && call\.getBoolean\("timeout", false\) == true/)
+  assert.match(src, /if \(timed\) connectivity\.requestNetwork\(request, cb, EXACT_TIMEOUT_MS\)/)
+  // notFound nur nach (fast) abgelaufenem Zeitlimit; ein frueher Abbruch (Rueckfrage abgelehnt) ist "cancelled",
+  // damit danach kein zweites Auswahlfenster kommt.
+  assert.match(src, /onGone\(this, unavailableStatus\(timed, SystemClock\.elapsedRealtime\(\) - startedAt\)\)/)
+  assert.match(src, /if \(timed && elapsedMs >= \(EXACT_TIMEOUT_MS \* EXACT_TIMEOUT_SHARE\)\.toLong\(\)\) "notFound" else "cancelled"/)
+  assert.match(src, /result\.put\("sdkInt", Build\.VERSION\.SDK_INT\)/)
+  // Die Adresse kommt von der Bridge (GET /status), nicht aus der WLAN-Abfrage des Handys: keine Standortberechtigung.
+  assert.doesNotMatch(src, /connectionInfo|getBSSID|FLAG_INCLUDE_LOCATION_INFO/)
+  assert.match(layer, /knownBridgeFrom\(await client\.status\(\)\)/)
 })

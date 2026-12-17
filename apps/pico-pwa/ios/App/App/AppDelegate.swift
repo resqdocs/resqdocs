@@ -7,6 +7,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        // Fehler melden: Ordner ohne Sicherung anlegen; Absturz-Handler so früh wie möglich, nur bei eingeschaltetem Fehlerprotokoll.
+        DiagnosticsPlugin.installCrashHandlers()
         // iCloud-Backup: den Ubiquity-Container früh warm anstoßen. url(forUbiquityContainerIdentifier:) provisioniert
         // den lokalen Container und blockiert -> off-main; so ist er beim späteren „Cloud aktivieren" meist schon bereit.
         DispatchQueue.global(qos: .utility).async {
@@ -72,6 +74,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(KeepAwakePlugin()) // Bildschirm an, solange die Bridge tippt
         bridge?.registerPluginInstance(BridgeWifiPlugin()) // direkt ins WLAN der Bridge
         bridge?.registerPluginInstance(AppChromePlugin()) // Fenster folgt der in der App gewählten Erscheinung
+        bridge?.registerPluginInstance(DiagnosticsPlugin()) // Fehler melden: Geräteangaben und Absturz-Spuren
         // Grund der WebView in der Farbe des Startbilds (Assets: SplashBackground, hell und dunkel), bis die Seite
         // ihr erstes Bild zeichnet. Capacitor nimmt sonst die Systemfarbe, im dunklen Thema also Schwarz: zwischen
         // Startbild und App blitzte eine andere Farbe auf.
