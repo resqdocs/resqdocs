@@ -96,7 +96,7 @@ test('Betroffene Stellen tragen die Regel', () => {
     assert.match(read(`${APP}/src/components/${f}`), /kb-actions/, f)
   }
   assert.match(read(`${APP}/src/components/settings/PznLibraryPage.vue`), /class="kb-sticky /)
-  // Textbausteine: Knopfzeile NICHT an der Tastatur (lag sonst über dem Titel); die Karte rückt als Ganzes darüber.
+  // Textvorlagen: Knopfzeile NICHT an der Tastatur (lag sonst über dem Titel); die Karte rückt als Ganzes darüber.
   const snip = read(`${APP}/src/components/library/SnippetLibrarySection.vue`)
   assert.doesNotMatch(snip, /class="kb-sticky/)
   assert.match(snip, /@focus="scrollIntoViewSoon\(editCardEl\)"/)

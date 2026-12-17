@@ -58,9 +58,10 @@ function toggle(): void {
 </script>
 
 <template>
+  <!-- Tippfläche 44 × 44 px (unsichtbar 8 px rundum, after:-inset-2), Aussehen unverändert 28 px (Maintainer 2026-12-16). -->
   <button
     type="button"
-    class="grid size-7 shrink-0 place-items-center rounded-md border text-base font-bold leading-none"
+    class="relative grid size-7 shrink-0 place-items-center rounded-md border text-base font-bold leading-none after:absolute after:-inset-2 after:content-['']"
     :class="{
       'border-success bg-success text-success-content': status === 'confirmed',
       'border-primary bg-primary text-primary-content': status === 'custom',

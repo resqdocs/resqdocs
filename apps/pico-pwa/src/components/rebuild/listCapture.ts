@@ -9,6 +9,7 @@ import { savePznEntry, shownName } from '@/medications/pznLibrarySave'
 import PackageScanOverlay from './PackageScanOverlay.vue'
 import MedplanReviewSheet from './MedplanReviewSheet.vue'
 import AerzteReviewSheet from './AerzteReviewSheet.vue'
+import { medZusatzIntro } from '@/composables/medZusatzHint'
 
 export const appListCapture: ListCapture = {
   suggestMedication: (query, limit) => usePznLibrary().suggest(query, limit),
@@ -25,9 +26,10 @@ export const appListCapture: ListCapture = {
     planSheet: MedplanReviewSheet,
     async libraryEntry(pzn) {
       const e = await usePznLibrary().entry(pzn)
-      return e ? { name: shownName(e), staerke: e.staerke } : null
+      return e ? { name: shownName(e), staerke: e.staerke, blutverduennung: e.blutverduennung ?? '', diabetes: e.diabetes ?? '' } : null
     },
-    saveToLibrary: (pzn, name, staerke) => savePznEntry(usePznLibrary(), pzn, name, staerke),
+    saveToLibrary: (pzn, name, staerke, zusatz) => savePznEntry(usePznLibrary(), pzn, name, staerke, zusatz),
+    zusatzIntro: medZusatzIntro,
   },
   aerzteScanSheet: AerzteReviewSheet,
 }

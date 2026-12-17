@@ -2,13 +2,15 @@
 import { computed } from 'vue'
 import { useStorage } from '@/storage/useStorage'
 import { useAppUpdateNotice } from '@/appUpdate/useAppUpdateNotice'
-import { speedFromDelay, delayFromSpeed, typingSpeedLabel, DELAY_MIN_MS, DELAY_MAX_MS, DELAY_STEP_MS } from '@/pico/typingSpeed'
 import { hapticsLevelLabel, normalizeHapticsLevel, HAPTICS_LEVEL_MIN, HAPTICS_LEVEL_MAX } from '@/shell/hapticsRules'
 import { previewHaptics } from '@/shell/haptics'
-import { THIS_DEVICE } from '@/pico/targetDevice'
+import { openBridgePage } from '@/composables/useBridgePage'
+import { BRIDGE_PAGE_TEXT } from '@resqdocs/protocol-core-ui/terms'
 
-/** App-Einstellungen (Zielgerät, Design, Erscheinung). Über die
+/** App-Einstellungen (Design, Erscheinung, Vibration). Über die
  * gekapselte Storage-Schicht — kein Backend-Wissen.
+ * Zielgerät und Tippgeschwindigkeit stehen seit Version 3 unter Einstellungen > Bridge („Tippen auf dem
+ * Zielgerät“, bridge/BridgeTypingSection.vue); hier nur ein Verweis dorthin. Gespeicherte Werte unverändert.
  * Das Überschriftenmuster wurde hier entfernt; es wird beim
  * Vorlagen-/Protokoll-Rework auf der Vorlagen-Ebene neu verortet. Die
  * gespeicherten Werte + die Renderer-Default-Logik bleiben unberührt. */
@@ -21,18 +23,6 @@ function onAppUpdateCheck(e: Event): void {
     if (on) void appUpdateNotice.maybeCheck()
   })
 }
-
-/**
- * Der Regler zeigt GESCHWINDIGKEIT, gespeichert wird die VERZOEGERUNG.
- * Ohne diese Umkehrung machte „nach rechts" langsamer - bei einem Feld namens „Tippgeschwindigkeit".
- * Gespeichert bleibt weiterhin typingDelayMs, weil die Bridge genau das erwartet.
- */
-const typingSpeed = computed({
-  get: () => speedFromDelay(settings.typingDelayMs),
-  set: (v: number) => {
-    settings.typingDelayMs = delayFromSpeed(v)
-  },
-})
 
 /**
  * Regler „Vibration“: an wie vielen Stellen die App eine Rückmeldung gibt (0 Aus, 1 Wenig, 2 Normal, 3 Viel).
@@ -55,29 +45,12 @@ function onHapticsLevel(): void {
     <div class="card-body gap-3 p-4">
       <h3 class="font-medium">App-Einstellungen</h3>
 
-      <fieldset class="fieldset">
-        <legend class="fieldset-legend">Standard-Zielgerät (OS)</legend>
-        <select v-model="settings.defaultOs" class="select select-sm w-full min-h-11" @change="saveSettings()">
-          <option value="win_de">Windows DE (z. B. NIDA)</option>
-          <option value="mac_de">macOS</option>
-          <option value="ios">iPad (ios)</option>
-          <!-- Dokumentation auf dem Gerät mit der App: keine Bridge, der Einsatz bietet Kopieren an (pico/targetDevice.ts). -->
-          <option :value="THIS_DEVICE">Dieses Gerät</option>
-        </select>
-      </fieldset>
+      <!-- Reihenfolge nach Häufigkeit: Aussehen, Rückmeldung, Listen, dann der Hinweis auf neue Versionen. -->
       <!-- Design: derzeit nur ResQDocs. Das Feld bleibt, weil später weitere Designs dazukommen sollen. -->
       <fieldset class="fieldset">
         <legend class="fieldset-legend">Design</legend>
         <select v-model="settings.themeFamily" class="select select-sm w-full min-h-11" data-design-select @change="saveSettings()">
           <option value="resqdocs">ResQDocs</option>
-        </select>
-      </fieldset>
-      <!-- Lange Auswahllisten im Einsatz (z. B. Einsatzstichwort): Suchfeld unten über der Tastatur oder oben. -->
-      <fieldset class="fieldset">
-        <legend class="fieldset-legend">Suche in langen Auswahllisten</legend>
-        <select v-model="settings.optionSearchPosition" class="select select-sm w-full min-h-11" data-option-search-position @change="saveSettings()">
-          <option value="bottom">Unten, über der Tastatur</option>
-          <option value="top">Oben, unter dem Titel</option>
         </select>
       </fieldset>
       <fieldset class="fieldset">
@@ -88,28 +61,6 @@ function onHapticsLevel(): void {
           <option value="dark">Dunkel</option>
         </select>
       </fieldset>
-      <fieldset class="fieldset">
-        <div class="flex items-center justify-between">
-          <legend class="fieldset-legend">Tippgeschwindigkeit</legend>
-          <span class="text-xs text-base-content/75">{{ typingSpeedLabel(settings.typingDelayMs) }}</span>
-        </div>
-        <input
-          v-model.number="typingSpeed"
-          type="range"
-          :min="DELAY_MIN_MS"
-          :max="DELAY_MAX_MS"
-          :step="DELAY_STEP_MS"
-          class="range range-sm w-full"
-          aria-label="Tippgeschwindigkeit der Bridge — weiter rechts tippt schneller"
-          :aria-valuetext="typingSpeedLabel(settings.typingDelayMs)"
-          @change="saveSettings()"
-        />
-        <div class="mt-1 flex justify-between text-xs text-base-content/75">
-          <span>Langsam</span>
-          <span>Schnell</span>
-        </div>
-      </fieldset>
-
       <!-- Haptik: gleiche Bauart wie die Tippgeschwindigkeit. Stufen statt Ein/Aus (hapticsRules.ts). -->
       <fieldset class="fieldset">
         <div class="flex items-center justify-between">
@@ -134,6 +85,17 @@ function onHapticsLevel(): void {
         </div>
       </fieldset>
 
+      <!-- Lange Listen: Auswahllisten im Einsatz (z. B. Einsatzstichwort) und die PZN-Bibliothek am Handy. Suchfeld
+           unten über der Tastatur oder oben. -->
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">Suche in langen Listen</legend>
+        <select v-model="settings.optionSearchPosition" class="select select-sm w-full min-h-11" data-option-search-position @change="saveSettings()">
+          <option value="bottom">Unten, über der Tastatur</option>
+          <option value="top">Oben, unter dem Titel</option>
+        </select>
+        <p class="text-xs text-base-content/75">Auswahllisten im Einsatz und PZN-Bibliothek</p>
+      </fieldset>
+
       <!-- Ein/Aus ist ein Schalter (wie in Sicherung und in den Funktionsfenstern), kein Kästchen. Die ganze Zeile
            ist die Trefferfläche (mindestens 44 px). -->
       <label class="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
@@ -152,6 +114,16 @@ function onHapticsLevel(): void {
           </span>
         </span>
       </label>
+
+      <!-- Verschoben nach Einstellungen > Bridge: dorthin führt diese Zeile (wie die Navi-Zeilen der Übersicht). Steht
+           unten, seit die Bridge in der Übersicht direkt über dieser Karte liegt. -->
+      <button type="button" class="-mx-1 flex min-h-11 items-center justify-between gap-3 rounded-lg px-1 text-left" data-moved-to-bridge @click="openBridgePage()">
+        <span>
+          <span class="block text-sm font-medium">{{ BRIDGE_PAGE_TEXT.movedRow }}</span>
+          <span class="block text-xs text-base-content/75">{{ BRIDGE_PAGE_TEXT.movedHint }}</span>
+        </span>
+        <span class="text-base-content/75" aria-hidden="true">›</span>
+      </button>
 
       <p class="text-xs text-base-content/75">Einstellungen werden lokal gespeichert (keine Cloud).</p>
     </div>

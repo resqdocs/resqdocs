@@ -136,3 +136,19 @@ test('Freitext-Lücke mit „Eigener Wert startet leer“: Feld leer, Standard a
   assert.match(template(answer), /fill\.state !== 'confirmed' \|\| startEmpty/)
   assert.match(template(answer), /startEmpty && fill\.state === 'confirmed' \? 'btn-neutral'/)
 })
+
+test('Eigener Text: ausgeschrieben im Kopf vor „Fertig“, Wechsel im selben Fenster, Ersetzen nur mit Rückfrage', () => {
+  const t = template(dialog)
+  const toggle = t.indexOf('data-cloze-own-toggle')
+  assert.ok(toggle > 0 && toggle < t.indexOf('data-cloze-done'), 'Knopf steht im Kopf vor „Fertig“')
+  assert.match(t, /<span aria-hidden="true">✎<\/span> Eigener Text/, 'nicht nur ein Symbol (Maintainer)')
+  // Kein zweites Fenster aus dem Fenster heraus: das Textfeld liegt im selben Fenster.
+  assert.doesNotMatch(dialog, /import LongTextDialog/)
+  assert.match(t, /<textarea[\s\S]*?data-cloze-own-input/)
+  // „Neu übernehmen“ öffnet nur die Rückfrage; ersetzt wird erst in renew().
+  assert.match(t, /data-cloze-own-renew @click="confirmRenew = true"/)
+  assert.match(t, /<ConfirmDialog\s+v-if="confirmRenew"[\s\S]*?@confirm="renew"/)
+  // Karte: kein zusätzlicher Knopf, derselbe heißt mit eigenem Text „Bearbeiten“.
+  assert.equal((template(card).match(/<button/g) ?? []).length, 1)
+  assert.match(card, /ownOn \? 'Bearbeiten' : 'Ausfüllen'/)
+})

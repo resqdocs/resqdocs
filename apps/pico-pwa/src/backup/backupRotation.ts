@@ -32,6 +32,8 @@ export interface SnapshotMeta {
   origin?: SnapshotOrigin
   /** Zähler je Datentyp — für die Verlauf-Liste (spart Datei-Reads). */
   counts?: SnapshotCounts
+  /** Datenstand (data_rev, SQLite v13), zu dem dieser Inhalt gehört. Gleicher Stand beim nächsten Lauf -> nichts laden. */
+  rev?: number
 }
 
 export interface RotationConfig {

@@ -18,12 +18,14 @@ import {
   upsertEntry as upsertEntryPure,
   type ImportMode,
   type PznEntry,
+  type PznEntryFields,
   type PznLibrary,
 } from './pznLibrary'
 import {
   createPreferencesPznBackend,
   type PznLibraryBackend,
   type PznPageOpts,
+  type PznSearchOpts,
 } from './pznLibraryBackend'
 import { createExportJsonStream } from './pznExport'
 import { streamGzipToCacheFileAndShare } from '@/utils/fileTransfer'
@@ -57,7 +59,7 @@ function create() {
   /** Mini-Bibliothek mit genau diesem Eintrag (oder leer) — Träger für die reine Logik. */
   function miniLib(pzn: string, cur: PznEntry | null): PznLibrary {
     return cur
-      ? { version: 2, entries: { [pzn]: { wirkstoff: cur.wirkstoff, staerke: cur.staerke, label: cur.label, category: cur.category, note: cur.note } } }
+      ? { version: 2, entries: { [pzn]: { wirkstoff: cur.wirkstoff, staerke: cur.staerke, label: cur.label, category: cur.category, note: cur.note, blutverduennung: cur.blutverduennung ?? '', diabetes: cur.diabetes ?? '' } } }
       : emptyLibrary()
   }
 
@@ -74,7 +76,11 @@ function create() {
   async function page(opts: PznPageOpts): Promise<PznEntry[]> {
     return (await ready()).page(opts)
   }
-  async function search(query: string, opts: { offset: number; limit: number; missingStaerke?: boolean }): Promise<PznEntry[]> {
+  /** Einträge mit Zusatz für den Medikationsplan (Filter „Für den Plan markiert“). */
+  async function countMarked(): Promise<number> {
+    return (await ready()).countMarked()
+  }
+  async function search(query: string, opts: PznSearchOpts): Promise<PznEntry[]> {
     return (await ready()).search(query, opts)
   }
   /** Typeahead fuer das manuelle Medikamentenfeld: Infix + `*`, Fragmente ab 3 Zeichen. */
@@ -105,7 +111,7 @@ function create() {
    */
   async function upsert(
     raw: string,
-    fields: { wirkstoff?: string; staerke?: string; label?: string; category?: string; note?: string },
+    fields: PznEntryFields,
   ): Promise<'invalid' | 'added' | 'updated'> {
     const norm = normalizePzn(raw)
     if (!norm) return 'invalid'
@@ -135,6 +141,11 @@ function create() {
   }
   async function setNote(pzn: string, note: string): Promise<void> {
     await (await ready()).setNote(pzn, note)
+    changed()
+  }
+  /** Zusatz im Medikationsplan setzen (Blutverdünnung/Diabetes); nicht angegeben = unverändert. */
+  async function setZusatz(pzn: string, z: { blutverduennung?: string; diabetes?: string }): Promise<void> {
+    await (await ready()).setZusatz(pzn, z)
     changed()
   }
   async function remove(pzn: string): Promise<void> {
@@ -197,6 +208,7 @@ function create() {
     ensureReady,
     count,
     countMissingStaerke,
+    countMarked,
     page,
     search,
     suggest,
@@ -208,6 +220,7 @@ function create() {
     setLabel,
     setCategory,
     setNote,
+    setZusatz,
     remove,
     clear,
     exportJson,

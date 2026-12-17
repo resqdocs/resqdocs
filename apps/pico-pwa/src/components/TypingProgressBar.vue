@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useTypingProgress } from '@/pico/useTypingProgress'
 import { formatRemaining } from '@/pico/typingProgress'
+import { BRIDGE_SEND_TEXT } from '@resqdocs/protocol-core-ui/terms'
 
 /**
  * Fortschritt des Tippens auf der Bridge: fest ueber der Tab-Leiste, auf allen Tabs. Zeigt, wie weit die
@@ -17,6 +18,8 @@ const title = computed(() => {
     case 'paused': return 'Tippen angehalten'
     case 'done': return s.value.source === 'live' ? 'Fertig getippt' : 'Sollte jetzt fertig getippt sein'
     case 'cancelled': return 'Tippen abgebrochen'
+    // Bluetooth-Leitung während des Tippens verloren: nicht weiterlaufen, am Zielgerät nachsehen lassen.
+    case 'lost': return BRIDGE_SEND_TEXT.lostTitle
     default: return 'Protokolltext wird getippt'
   }
 })
@@ -25,6 +28,7 @@ const detail = computed(() => {
   const v = s.value
   if (!v) return ''
   const count = `${v.done} von ${v.total} Zeichen`
+  if (v.phase === 'lost') return BRIDGE_SEND_TEXT.lostDetail
   if (v.phase === 'typing') return `${count} · ${formatRemaining(v.remainingMs)}`
   if (v.phase === 'cancelled') return `${count} wurden getippt.`
   if (v.phase === 'done') return `${v.total} Zeichen`
@@ -34,7 +38,7 @@ const detail = computed(() => {
 /** Hinweis, wenn nur geschaetzt wird (nie vor der ersten Antwort der Bridge). */
 const hint = computed(() => {
   const v = s.value
-  if (!v || v.pending || v.source === 'live' || v.phase === 'done' || v.phase === 'cancelled') return ''
+  if (!v || v.pending || v.source === 'live' || v.phase === 'done' || v.phase === 'cancelled' || v.phase === 'lost') return ''
   if (v.legacyFirmware) return 'Geschätzt: Diese Bridge meldet den Fortschritt erst nach einem Firmware-Update.'
   if (v.phase === 'paused') return 'Keine Verbindung zur Bridge. Zum Weitertippen wieder mit ihrem WLAN verbinden; nach 5 Minuten verwirft sie den angehaltenen Text.'
   return 'Geschätzt: keine Verbindung zur Bridge. Sie tippt trotzdem zu Ende.'
@@ -45,7 +49,8 @@ const barClass = computed(() => {
   switch (s.value?.phase) {
     case 'done': return 'progress-success'
     case 'cancelled': return 'progress-error'
-    case 'paused': return 'progress-warning'
+    case 'paused':
+    case 'lost': return 'progress-warning'
     default: return 'progress-primary'
   }
 })
@@ -69,8 +74,8 @@ const barClass = computed(() => {
         <button
           type="button"
           class="btn btn-ghost btn-sm btn-circle min-h-11 min-w-11 shrink-0"
-          aria-label="Anzeige schließen — die Bridge tippt weiter"
-          title="Anzeige schließen — die Bridge tippt weiter"
+          :aria-label="s.phase === 'lost' ? 'Anzeige schließen' : 'Anzeige schließen — die Bridge tippt weiter'"
+          :title="s.phase === 'lost' ? 'Anzeige schließen' : 'Anzeige schließen — die Bridge tippt weiter'"
           @click="typing.dismiss()"
         >✕</button>
       </div>

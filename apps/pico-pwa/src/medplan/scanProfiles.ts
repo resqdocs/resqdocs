@@ -26,7 +26,15 @@ export interface DecoderOptions {
   tryDenoise: boolean
 }
 
+/**
+ * Feste Kennung eines Profils. Unter ihr merkt sich die App den zuletzt selbst eingestellten Zoom
+ * (settings.scannerZoom), getrennt je Scan-Art, weil die Codes sehr unterschiedlich gross sind. Nie umbenennen,
+ * sonst ist der gemerkte Zoom nach dem Update weg.
+ */
+export type ScanProfileId = 'packung' | 'medikationsplan' | 'qr'
+
 export interface ScanProfile {
+  id: ScanProfileId
   formats: ScanFormat[]
   decoder: DecoderOptions
   charset: ScanCharset
@@ -35,7 +43,8 @@ export interface ScanProfile {
   /**
    * Verzoegerter Start-Zoom in ms (0 oder fehlend = sofort). Der Scanner startet dann ohne Zoom (1-fach,
    * Hauptlinse) und geht erst nach dieser Zeit ohne Treffer auf den berechneten Start-Zoom. Hat der Nutzer
-   * vorher selbst gezoomt, bleibt sein Zoom.
+   * vorher selbst gezoomt, bleibt sein Zoom. Mit gemerktem Zoom (settings.scannerZoom) entfallen Start-Zoom und
+   * Verzoegerung ganz.
    */
   startZoomDelayMs?: number
   title: string
@@ -52,6 +61,7 @@ export interface ScanProfile {
  * Start-Zoom zeigt anfangs oft nur ein Kaestchen - deshalb erst ohne Zoom, der Start-Zoom folgt verzoegert.
  */
 export const BMP_PROFILE: ScanProfile = {
+  id: 'medikationsplan',
   formats: ['DataMatrix'],
   decoder: { tryHarder: true, tryRotate: true, tryInvert: false, tryDownscale: true, tryDenoise: false },
   charset: 'iso-8859-1',
@@ -69,6 +79,7 @@ export const BMP_PROFILE: ScanProfile = {
  * selbst (packageScan.ts). GS1-Inhalt ist ASCII, deshalb ISO-8859-1 (Bytes 1:1, nichts geraten).
  */
 export const PACKAGE_PROFILE: ScanProfile = {
+  id: 'packung',
   formats: ['DataMatrix', 'Code39', 'PZN'],
   decoder: { tryHarder: true, tryRotate: true, tryInvert: false, tryDownscale: true, tryDenoise: false },
   charset: 'iso-8859-1',
@@ -81,6 +92,7 @@ export const PACKAGE_PROFILE: ScanProfile = {
 
 /** Transfer-Link als QR-Code (meist vom Bildschirm eines anderen Geraets; im Dunkelmodus invertiert). */
 export const QR_PROFILE: ScanProfile = {
+  id: 'qr',
   formats: ['QRCode'],
   decoder: { tryHarder: true, tryRotate: true, tryInvert: true, tryDownscale: true, tryDenoise: false },
   charset: 'utf-8',

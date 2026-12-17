@@ -17,6 +17,8 @@ export interface SwipeBackTarget {
   page: HTMLElement
   /** Der Schritt zurück (derselbe wie bei der Zurück-Geste von Android). */
   back: () => void
+  /** Nach dem Schritt noch offen, weil die Seite erst nachfragt: Die Fläche kommt zurück ins Bild. */
+  stays?: () => boolean
 }
 
 interface Gesture {
@@ -145,7 +147,8 @@ function backGesture(t: Touch, target: Element, backTarget: () => SwipeBackTarge
     samples: [],
     commit: () => {
       found.back()
-      return null
+      // Fragt die Seite erst nach, gleitet sie zurück; sonst blendet die vorige Ansicht ein.
+      return found.stays?.() ? found.stays : null
     },
     saved: null,
   }

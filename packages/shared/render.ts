@@ -10,6 +10,7 @@ import { DEFAULT_HEADING, DEFAULT_SEPARATOR } from './model.ts'
 import { fillValue, defaultFill, functionStatus } from './fill.ts'
 import { FUNCTION_REGISTRY } from './functions/registry.ts'
 import { clozeOf, clozeLeftovers, joinCloze } from './cloze.ts'
+import { clozeOwnOf, ownGapNodes, ownTextOn } from './clozeOwn.ts'
 import type { Cloze } from './model.ts'
 import { normalizeForTyping } from './typeable.ts'
 
@@ -22,6 +23,16 @@ type Values = Record<string, FieldFill>
 interface Rendered {
   text: string
   leadsPara: boolean
+  /** Zeilen, die als eigene Zeilen VOR bzw. NACH der ganzen Ausgabe stehen und nie in einen Satz gehören (Zusatz
+   *  des Medikationsplans, Maintainer 2026-12-08). Sie wandern nach oben, bis eine Ebene sie setzen kann, ohne eine
+   *  Zeile zu zerreißen: vor einen Titel in der Zeile, nie hinter einen Feld-Trenner. '' / fehlt = keine. */
+  before?: string
+  after?: string
+}
+
+/** Ausgabe samt Zeilen davor und danach, je als eigene Zeile. */
+function withLines(r: { text: string; before?: string; after?: string }): string {
+  return [r.before, r.text, r.after].filter((x) => !!x).join('\n')
 }
 
 /** Zugriff auf Elemente an anderer Stelle der Vorlage - für Lücken, die ihren Wert von dort übernehmen.
@@ -41,7 +52,9 @@ function elsewhere(ctx: Ctx, values: Values, id: string): Field | FunctionNode |
       index.set(node.id, { node, hidden })
       if (node.type !== 'container') return
       const inner = hidden || (!!node.excludable && (values[node.id] ?? defaultFill(node)).state === 'excluded')
-      for (const child of node.children) walk(child, inner)
+      // Lücken eines Lückentexts mit eigenem Text ruhen: ihr Wert steht auch dort nicht in der Ausgabe.
+      const resting = ownTextOn(node, values) ? new Set(ownGapNodes(node).map((n) => n.id)) : null
+      for (const child of node.children) walk(child, inner || !!resting?.has(child.id))
     }
     walk(ctx.root, false)
     ctx.index = index
@@ -114,6 +127,11 @@ function renderFieldR(field: Field, values: Values): Rendered | null {
 /** Funktions-Knoten zu Text (+ leadsPara): Body aus der Registry + optional Titel/Banner darueber.
  *  Leere Funktion ohne Titel -> null (entfaellt, wie excluded). Das Geschwister-Layout macht der Eltern-Join. */
 function functionBody(node: FunctionNode, fill: FieldFill | undefined): string | null {
+  return functionOut(node, fill)?.body ?? null
+}
+
+/** Body der Funktion und die Zeile, die nie in einen Satz gehört (FunctionDef.renderParts), getrennt. */
+function functionOut(node: FunctionNode, fill: FieldFill | undefined): { body: string; line: string; after: boolean } | null {
   const def = FUNCTION_REGISTRY[node.functionKind]
   const custom = fill?.state === 'function' && fill.status === 'custom'
   // Unbekannte Funktion (Versions-Skew/Fremd-Import): keine Registry-Zeilen. Sie entfaellt wie bisher
@@ -127,20 +145,35 @@ function functionBody(node: FunctionNode, fill: FieldFill | undefined): string |
   if (functionStatus(node, fill) === 'excluded' && !node.required) return null
   // Freitext (✎ custom) ueberschreibt Zeilen/Standardtext; sonst die Zeilen aus der Registry (unbekannt:
   // keine), sonst der Standardtext-Fallback (node.default).
-  const body = custom ? (fill.text ?? '') : (def?.renderBody(fill, node.config) ?? '') // config steuert das Zeilen-Layout
-  return custom ? body : body || (node.default ?? '')
+  // config steuert das Zeilen-Layout
+  if (custom) return { body: fill.text ?? '', line: '', after: false }
+  const parts = def?.renderParts ? def.renderParts(fill, node.config) : { body: def?.renderBody(fill, node.config) ?? '', line: '', after: false }
+  return parts.body ? parts : { body: node.default ?? '', line: '', after: false }
 }
 
 /** Reiner Text eines Feldes oder einer Funktion OHNE Titel - das, was in einer Lücke eines Lückentexts
- *  steht. '' = leer oder nicht erhoben. */
+ *  steht. '' = leer oder nicht erhoben. Ohne die Zusatz-Zeile einer Funktion: die steht vor bzw. nach dem
+ *  ganzen Lückentext (gapLine). */
 export function gapText(node: Field | FunctionNode, fill: FieldFill | undefined): string {
   return (node.type === 'field' ? fillValue(node, fill) : functionBody(node, fill)) ?? ''
 }
 
+/** Die Zeile einer Funktion in einer Lücke, die als eigene Zeile vor oder nach dem Lückentext steht. */
+function gapLine(node: Field | FunctionNode, fill: FieldFill | undefined): { line: string; after: boolean } | null {
+  if (node.type !== 'function') return null
+  const out = functionOut(node, fill)
+  return out?.line ? { line: normalizeForTyping(out.line), after: out.after } : null
+}
+
 function renderFunctionR(node: FunctionNode, values: Values): Rendered | null {
-  const rawBody = functionBody(node, values[node.id])
-  if (rawBody === null) return null
-  const effectiveBody = normalizeForTyping(rawBody)
+  const out = functionOut(node, values[node.id])
+  if (out === null) return null
+  const effectiveBody = normalizeForTyping(out.body)
+  // Die Zusatz-Zeile ist immer eine eigene Zeile: vor bzw. nach der ganzen Ausgabe der Funktion, auch vor einem
+  // Titel in der Zeile („Dauermedikation: …“). Unter einem Titel auf eigener Zeile steht sie direkt unter ihm.
+  const line = out.line ? normalizeForTyping(out.line) : ''
+  let before = line && !out.after ? line : ''
+  const after = line && out.after ? line : ''
   let text: string | null
   if (node.title && node.showTitle) {
     // Mit Titel zeigt sich die Ueberschrift auch ohne Daten (Editor-Vorschau); titleInline = Titel inline.
@@ -148,13 +181,14 @@ function renderFunctionR(node: FunctionNode, values: Values): Rendered | null {
     if (node.titleInline) text = `${h.prefix}${node.title}${h.suffix}${effectiveBody}`
     else {
       const head = renderHeading(node.title, h)
-      text = effectiveBody ? `${head}\n${effectiveBody}` : head
+      text = effectiveBody ? `${head}\n${before ? `${before}\n` : ''}${effectiveBody}` : head
+      before = ''
     }
   } else {
     text = effectiveBody || null
   }
   if (text === null || text === '') return null
-  return { text, leadsPara: node.blankLineBefore === true && isBannerNode(node) }
+  return { text, leadsPara: node.blankLineBefore === true && isBannerNode(node), before, after }
 }
 
 /** Geschwister zu Text fuegen (+ ob das ERSTE ausgegebene Kind einen Absatz davor verlangt - der
@@ -162,46 +196,96 @@ function renderFunctionR(node: FunctionNode, values: Values): Rendered | null {
  *  - block (Default) = neue Zeile.  - leadsPara = Leerzeile davor.  - inline = an die laufende Zeile.
  *  Das ERSTE ausgegebene Kind bekommt hier nie einen fuehrenden Absatz (im selben Join steht nichts
  *  darueber); ob davor - eine Ebene hoeher - doch etwas steht, entscheidet der Eltern-Join via leadsPara. */
-function joinNodesR(children: Node[], values: Values, sep: string, ctx: Ctx): { text: string; firstLeadsPara: boolean } {
+function joinNodesR(children: Node[], values: Values, sep: string, ctx: Ctx): Joined {
   let out = ''
   let started = false
   let firstLeadsPara = false
+  let before = ''
+  let after = ''
+  let firstInline: Joined['firstInline']
   for (const child of children) {
     const r = renderNodeR(child, values, sep, ctx)
     if (r === null || r.text === '') continue // leere/excluded Kinder zaehlen nicht als „vorheriges Element"
     if (!started) {
       out = r.text
       firstLeadsPara = r.leadsPara
+      if (!r.leadsPara && !r.before && child.inline && (child.type === 'field' ? !isBannerField(child) : !isBannerNode(child))) {
+        firstInline = { noSep: child.noSeparatorBefore === true }
+      }
+      before = r.before ?? '' // steht vor dem ganzen Join: die Ebene darüber setzt sie
+      after = r.after ?? ''
       started = true
       continue
     }
+    // Eine eigene Zeile (Zusatz) des vorigen Kindes steht hinter ihm; danach geht es auf einer neuen Zeile weiter.
+    const ownLine = after !== '' || !!r.before
+    if (after) out += `\n${after}`
+    const lead = r.before ? `${r.before}\n` : ''
     if (r.leadsPara) {
-      out += `\n\n${r.text}` // Absatz: Leerzeile davor (Banner mit blankLineBefore - direkt oder hochgereicht)
-    } else if (child.inline && (child.type === 'field' ? !isBannerField(child) : !isBannerNode(child))) {
+      out += `\n\n${lead}${r.text}` // Absatz: Leerzeile davor (Banner mit blankLineBefore - direkt oder hochgereicht)
+    } else if (!ownLine && child.inline && (child.type === 'field' ? !isBannerField(child) : !isBannerNode(child))) {
       out += (child.noSeparatorBefore ? '' : sep) + r.text // inline an die laufende Zeile (Banner bleibt Block)
     } else {
-      out += `\n${r.text}`
+      out += `\n${lead}${r.text}`
     }
+    after = r.after ?? ''
   }
-  return { text: out, firstLeadsPara }
+  return { text: out, firstLeadsPara, before, after, ...(firstInline ? { firstInline } : {}) }
+}
+
+interface Joined {
+  text: string
+  firstLeadsPara: boolean
+  /** Erstes sichtbares Kind will an die laufende Zeile (fortlaufend, kein Banner, keine eigene Zeile davor);
+   *  noSep: ohne Trenner. Nur der Lückentext nutzt das (Element direkt hinter dem Satz). */
+  firstInline?: { noSep: boolean }
+  /** Eigene Zeilen vor bzw. nach dem ganzen Join (siehe Rendered.before/after). */
+  before: string
+  after: string
 }
 
 /** Lückentext eines Abschnitts: der Satz mit den Werten der Lücken, darunter die Kinder, die in keiner
  *  Lücke stehen. In der Lücke steht nur der Wert (ohne Titel des Feldes). */
-function renderClozeR(container: Container, cloze: Cloze, values: Values, sep: string, ctx: Ctx): { text: string; firstLeadsPara: boolean } {
+function clozeSentenceR(container: Container, cloze: Cloze, values: Values, ctx: Ctx): { text: string; before: string; after: string } {
   const own = new Map<string, Field | FunctionNode>()
   for (const child of container.children) if (child.type !== 'container') own.set(child.id, child)
-  const sentence = joinCloze(
+  // Zusatz-Zeilen der Funktionen in Lücken: nie in den Satz, sondern als eigene Zeile vor bzw. nach dem ganzen
+  // Lückentext (je Funktion einmal, auch wenn sie mehrfach im Text steht).
+  const before: string[] = []
+  const after: string[] = []
+  const seen = new Set<string>()
+  const text = joinCloze(
     cloze.parts.map((part) => {
       if (typeof part === 'string') return { text: part }
       const node = own.get(part.gap) ?? elsewhere(ctx, values, part.gap)
-      return { gap: node ? normalizeForTyping(gapText(node, values[node.id])) : '' }
+      if (!node) return { gap: '' }
+      const gap = normalizeForTyping(gapText(node, values[node.id]))
+      const line = gap && !seen.has(node.id) ? gapLine(node, values[node.id]) : null
+      seen.add(node.id)
+      if (line) (line.after ? after : before).push(line.line)
+      return { gap }
     }),
   )
+  return { text, before: text ? before.join('\n') : '', after: text ? after.join('\n') : '' }
+}
+
+/** Mit eigenem Text (clozeOwn.ts) steht dieser an der Stelle des Satzes; die Elemente unter dem Lückentext
+ *  bleiben, wie sie sind. Ein leerer eigener Text gibt keinen Satz aus. */
+function renderClozeR(container: Container, cloze: Cloze, values: Values, sep: string, ctx: Ctx): Joined {
+  const s = ownTextOn(container, values)
+    ? { text: (clozeOwnOf(values[container.id])?.text ?? '').trim(), before: '', after: '' }
+    : clozeSentenceR(container, cloze, values, ctx)
   const rest = joinNodesR(clozeLeftovers(container, cloze), values, sep, ctx)
-  if (sentence === '') return rest
-  if (rest.text === '') return { text: sentence, firstLeadsPara: false }
-  return { text: `${sentence}${rest.firstLeadsPara ? '\n\n' : '\n'}${rest.text}`, firstLeadsPara: false }
+  if (s.text === '') return rest
+  if (rest.text === '') return { text: s.text, firstLeadsPara: false, before: s.before, after: s.after }
+  // Fortlaufend (Schalter am Element, Standard für neu eingefügte Elemente im Lückentext): direkt hinter dem Satz in
+  // derselben Zeile. Nach einem Satzzeichen mit Leerzeichen, sonst mit dem Trenner des Abschnitts.
+  if (rest.firstInline && !s.after && !rest.before) {
+    const glue = rest.firstInline.noSep ? '' : /[.!?:;,]$/.test(s.text) ? ' ' : sep
+    return { text: `${s.text}${glue}${rest.text}`, firstLeadsPara: false, before: s.before, after: rest.after }
+  }
+  const tail = `${rest.firstLeadsPara ? '\n\n' : '\n'}${rest.before ? `${rest.before}\n` : ''}${rest.text}`
+  return { text: `${s.text}${s.after ? `\n${s.after}` : ''}${tail}`, firstLeadsPara: false, before: s.before, after: rest.after }
 }
 
 function renderContainerR(container: Container, values: Values, inheritedSep: string, ctx: Ctx): Rendered | null {
@@ -219,15 +303,19 @@ function renderContainerR(container: Container, values: Values, inheritedSep: st
   if (container.title && container.showTitle) {
     const h = container.heading ?? DEFAULT_HEADING
     let text: string
+    // Eigene Zeilen davor (Zusatz): vor einem Titel in der Zeile wandern sie nach oben, unter einem Titel auf eigener
+    // Zeile stehen sie direkt unter ihm (wie bei einer Funktion mit Titel auf eigener Zeile).
+    let before = joined.before
     if (container.titleInline) {
       text = `${h.prefix}${container.title}${h.suffix}${body}`
     } else {
       const head = renderHeading(container.title, h)
       // Absatz zwischen Titel-Banner und erstem echten Kind, wenn dieses „Absatz davor" verlangt.
-      text = body ? `${head}${hasBody && joined.firstLeadsPara ? '\n\n' : '\n'}${body}` : head
+      text = body ? `${head}${hasBody && joined.firstLeadsPara ? '\n\n' : '\n'}${before ? `${before}\n` : ''}${body}` : head
+      before = ''
     }
     // leadsPara des Containers selbst = sein eigenes blankLineBefore-Flag (nur bei Banner-Container).
-    return { text, leadsPara: container.blankLineBefore === true && isBannerNode(container) }
+    return { text, leadsPara: container.blankLineBefore === true && isBannerNode(container), before, after: joined.after }
   }
   // Transparenter Wrapper (kein eigener Titel in der Ausgabe): reicht den Absatz-Wunsch des ersten
   // ausgegebenen Kindes nach oben durch, damit „Absatz davor" nicht an der Gruppierungsgrenze verloren geht.
@@ -235,7 +323,7 @@ function renderContainerR(container: Container, values: Values, inheritedSep: st
   // gejoint und reicht KEINEN Absatz hoch (widerspruechliche, nur per JSON erreichbare Konfiguration). So
   // bleibt das Alt-Verhalten exakt erhalten und es aendern sich ausschliesslich die #3-Absatz-Faelle.
   if (body === '') return null
-  return { text: body, leadsPara: container.inline ? false : joined.firstLeadsPara }
+  return { text: body, leadsPara: container.inline ? false : joined.firstLeadsPara, before: joined.before, after: joined.after }
 }
 
 function renderNodeR(node: Node, values: Values, sep: string, ctx: Ctx): Rendered | null {
@@ -260,7 +348,8 @@ export function renderContainer(
   inheritedSep: string = DEFAULT_SEPARATOR,
   root: Container | null = container,
 ): string {
-  return normalizeForTyping(renderContainerR(container, values, inheritedSep, { root })?.text ?? '')
+  const r = renderContainerR(container, values, inheritedSep, { root })
+  return normalizeForTyping(r ? withLines(r) : '')
 }
 
 export function renderNode(
@@ -269,8 +358,19 @@ export function renderNode(
   sep: string = DEFAULT_SEPARATOR,
   root: Container | null = node.type === 'container' ? node : null,
 ): string | null {
-  const text = renderNodeR(node, values, sep, { root })?.text
+  const r = renderNodeR(node, values, sep, { root })
+  const text = r ? withLines(r) : undefined
   return text == null ? null : normalizeForTyping(text)
+}
+
+/** Der Satz eines Lückentexts, genau wie er mit den Lücken gerade im Protokoll stünde (ohne Überschrift und
+ *  ohne die Elemente darunter), auch wenn der Abschnitt gerade seinen eigenen Text ausgibt. Grundlage für
+ *  das Übernehmen in den eigenen Text und für den Hinweis „Lückentext seither geändert“. Die Zusatz-Zeile einer
+ *  Funktion in einer Lücke steht wie im Protokoll als eigene Zeile davor bzw. danach, damit sie beim Übernehmen
+ *  in den eigenen Text nicht verloren geht. */
+export function renderClozeSentence(container: Container, values: Values = {}, root: Container | null = container): string {
+  const cloze = clozeOf(container)
+  return cloze ? normalizeForTyping(withLines(clozeSentenceR(container, cloze, values, { root }))) : ''
 }
 
 /** Wurzel-Container + Einsatz-Werte -> Klartext. */

@@ -31,8 +31,9 @@ export interface TreeEditorApi {
    *  eines Feldes samt Verweisen anderer Elemente. `fn` ist rein und gibt ohne Änderung dieselbe Referenz zurück. */
   transform(fn: (root: Container) => Container): void
   addChild(parentId: string, kind: 'container' | 'field' | 'function', functionKind?: FunctionKind): void
-  /** Snippet als Feld-Vorgabe (Field mit default=text, showTitle=false; mehrzeilig -> multiline) an parentId anhaengen. */
-  insertSnippet(parentId: string, text: string): void
+  /** Snippet als Feld-Vorgabe (Field mit default=text, showTitle=false; mehrzeilig -> multiline) an parentId anhaengen.
+   *  Mit Lücken ({{…}}) entsteht ein Lückentext-Abschnitt mit dem Titel `title` (snippetTemplateNode). */
+  insertSnippet(parentId: string, text: string, title?: string): void
   /** Einen Bibliotheks-Block (Container-Teilbaum) kollisionsfrei re-IDt als Kind an parentId einfuegen (Kopie). */
   insertBlock(parentId: string, block: Container): void
   /** Den Container mit dieser id (nicht die Wurzel) als benannten Baustein in der Bibliothek ablegen

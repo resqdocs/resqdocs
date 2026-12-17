@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gleich in src/release/AndroidManifest.xml (je Build-Typ, damit das Hauptmanifest frei von Standort bleibt;
+     bridgeWifiNative.test.ts prueft das Hauptmanifest, bluetoothManifest.test.ts diese beiden Dateien).
+     Das Bluetooth-Plugin (@capacitor-community/bluetooth-le) bringt Standortberechtigungen mit, weil Android bis 11
+     sie fuer die Bluetooth-Suche verlangt. ResQDocs fragt nie nach dem Standort: die Bridge-Suche laeuft ab Android 12
+     ueber BLUETOOTH_SCAN mit neverForLocation (Hauptmanifest). Folge: Bluetooth zur Bridge erst ab Android 12. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
+</manifest>

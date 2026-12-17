@@ -197,10 +197,12 @@ function onScanApply(doctor: ArztRow, meds?: MedikamenteRow[]): void {
 
 <template>
   <div class="flex flex-col gap-2" :data-required-open="node.required && isOpen ? '' : undefined">
-    <div class="flex items-center gap-2">
+    <!-- flex-wrap: Auf kleinen Handys (320/360 px) rutscht „Zurücksetzen“ in die nächste Zeile, statt aus der Karte zu ragen
+         und den Einsatz seitlich verschiebbar zu machen (Prüfung kleine Bildschirme, Build 53). -->
+    <div class="flex flex-wrap items-center gap-x-2">
       <!-- Tri-State (Slice 2): ✓ erhoben / − nicht erhoben; bei − entfaellt die Funktion in der Ausgabe. -->
       <FunctionFillToggle :node="node" />
-      <span class="text-sm font-semibold">{{ label }}<RequiredMark v-if="node.required" :open="isOpen" /></span>
+      <span class="min-w-0 text-sm font-semibold">{{ label }}<RequiredMark v-if="node.required" :open="isOpen" /></span>
       <span v-if="!excluded && !custom && filledCount" class="badge badge-neutral badge-sm">{{ filledCount }}</span>
       <button v-if="!excluded && !custom && rows.length" type="button" class="btn btn-ghost btn-sm ml-auto min-h-11 text-error" :aria-label="`Alle zurücksetzen: ${label}`" @click="requestRemoveAll">Alle zurücksetzen</button>
     </div>

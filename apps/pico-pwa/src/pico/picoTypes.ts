@@ -16,6 +16,9 @@ export interface PicoStatus {
   otaSupported?: boolean
   /** Tipp-Fortschritt (ab Firmware 0.4.0); undefined bei aelterer Firmware. */
   typing?: TypingStatus
+  /** Adresse (BSSID) des Bridge-WLANs, „aa:bb:cc:dd:ee:ff“; undefined bei aelterer Firmware. Android fragt damit
+   *  die bekannte Bridge gezielt an (ohne Auswahlfenster des Systems). */
+  bssid?: string
 }
 
 /**
@@ -77,10 +80,11 @@ export interface PicoConfigResult {
 }
 
 export interface PicoClient {
-  /** GET /health → true bei erreichbar. */
-  health(): Promise<boolean>
+  /** GET /health → true bei erreichbar. passive: Hintergrundprüfung (über Bluetooth nur bei bestehender Verbindung). */
+  health(opts?: { passive?: boolean }): Promise<boolean>
   /** GET /status → geparster Status (wirft bei ungültiger Antwort). */
-  status(): Promise<PicoStatus>
+  /** passive: ohne Nutzeraktion (Hintergrund): über Bluetooth nur bei bestehender Verbindung, ohne Ruhezeit zu verlängern. */
+  status(opts?: { passive?: boolean }): Promise<PicoStatus>
   /** POST /type { text, os, delayMs? } → Anzahl getippter Zeichen. Text NUR im Body.
    * delayMs optional (Tippgeschwindigkeit, ms/Zeichen); fehlt → Firmware-Default 60. */
   typeText(input: { text: string; os: string; delayMs?: number }): Promise<{ typed: number }>
@@ -89,7 +93,7 @@ export interface PicoClient {
   /** POST /type/pause|resume|cancel → neuer Zustand. null = kein laufender Auftrag oder aeltere Firmware. */
   typeControl(action: TypingControl): Promise<TypingStatus | null>
   /** GET /stored → Angaben zum abgelegten Text. null = die Firmware kennt es nicht (vor 0.5.0). */
-  storedInfo(): Promise<StoredTextInfo | null>
+  storedInfo(opts?: { passive?: boolean }): Promise<StoredTextInfo | null>
   /** GET /stored/text → der abgelegte Text ('' = nichts abgelegt). Wirft ButtonRequiredError ohne gedrueckten Knopf. */
   storedText(): Promise<string>
   /** POST /stored → Text ablegen. Wirft ButtonRequiredError ohne gedrueckten Knopf, TextNotAllowedError bei abgelehntem Inhalt. */
@@ -123,6 +127,18 @@ export interface HttpRequestOptions {
    * eine Pruefsumme (SHA256) gebildet werden muss (Supply-Chain).
    */
   responseType?: 'json' | 'text'
+  /**
+   * Auch einen sonst offenen Pfad mit der Kopplung anmelden (authedAdapter.ts). Nur für POST /pair, wenn sich
+   * der Verwalter beim Neukoppeln mit seinem bisherigen Schlüssel ausweist (auch nach Ablauf der 365 Tage).
+   */
+  sign?: boolean
+  /** Hintergrundprüfung: über Bluetooth keine Verbindung aufbauen und sie nicht offen halten (ble/bleHttp.ts). */
+  passive?: boolean
+  /**
+   * false: Der Auftrag darf über Bluetooth verbinden, verlängert aber die Frist der Verbindung nicht
+   * (Fortschrittsabfrage während des Tippens; die Frist kommt dort aus der Tippzeit, ble/idleRelease.ts).
+   */
+  keepAlive?: boolean
 }
 
 export interface HttpAdapter {

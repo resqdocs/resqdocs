@@ -105,8 +105,17 @@ test('Migration: entfernter Wert scannerMode "auto" wird auf den Default webview
 test('Settings speichern und laden (Round-Trip)', async () => {
   const adapter = createFakeKeyValueAdapter()
   const repo = createSettingsRepository(adapter)
-  await repo.saveSettings({ defaultOs: 'ios', theme: 'dark', lastSelectedProtocolId: 'p1', defaultProtocolId: 'p2', privacyNoticeAccepted: true, picoBaseUrl: 'http://10.0.0.5', themeFamily: 'resqdocs' as const, dismissedHints: ['tristate'], headingPattern: '## {titel} ', headingFill: '-', headingWidth: 40, pznAutoCheck: true, appUpdateCheck: false, scannerMode: 'webview_standard', scannerDiagnostics: true, caseDraftTtlHours: 4, typingDelayMs: 30, hapticsLevel: 1, optionSearchPosition: 'top' })
-  assert.deepEqual(await repo.loadSettings(), { defaultOs: 'ios', theme: 'dark', lastSelectedProtocolId: 'p1', defaultProtocolId: 'p2', privacyNoticeAccepted: true, picoBaseUrl: 'http://10.0.0.5', themeFamily: 'resqdocs' as const, dismissedHints: ['tristate'], headingPattern: '## {titel} ', headingFill: '-', headingWidth: 40, pznAutoCheck: true, appUpdateCheck: false, scannerMode: 'webview_standard', scannerDiagnostics: true, caseDraftTtlHours: 4, typingDelayMs: 30, hapticsLevel: 1, optionSearchPosition: 'top' })
+  await repo.saveSettings({ defaultOs: 'ios', theme: 'dark', lastSelectedProtocolId: 'p1', defaultProtocolId: 'p2', privacyNoticeAccepted: true, picoBaseUrl: 'http://10.0.0.5', bridgeTransport: 'ble', bleDeviceId: 'F1A2-UUID', bleDeviceName: 'ResQDocs-RTW1', themeFamily: 'resqdocs' as const, dismissedHints: ['tristate'], headingPattern: '## {titel} ', headingFill: '-', headingWidth: 40, pznAutoCheck: true, appUpdateCheck: false, scannerMode: 'webview_standard', scannerDiagnostics: true, scannerZoom: { packung: 1.5, qr: 0.6 }, caseDraftTtlHours: 4, typingDelayMs: 30, hapticsLevel: 1, optionSearchPosition: 'top', diagLog: true, diagLogExtended: true, diagRetentionDays: 30 })
+  assert.deepEqual(await repo.loadSettings(), { defaultOs: 'ios', theme: 'dark', lastSelectedProtocolId: 'p1', defaultProtocolId: 'p2', privacyNoticeAccepted: true, picoBaseUrl: 'http://10.0.0.5', bridgeTransport: 'ble', bleDeviceId: 'F1A2-UUID', bleDeviceName: 'ResQDocs-RTW1', themeFamily: 'resqdocs' as const, dismissedHints: ['tristate'], headingPattern: '## {titel} ', headingFill: '-', headingWidth: 40, pznAutoCheck: true, appUpdateCheck: false, scannerMode: 'webview_standard', scannerDiagnostics: true, scannerZoom: { packung: 1.5, qr: 0.6 }, caseDraftTtlHours: 4, typingDelayMs: 30, hapticsLevel: 1, optionSearchPosition: 'top', diagLog: true, diagLogExtended: true, diagRetentionDays: 30 })
+})
+
+test('bridgeTransport: Bestandsnutzer und Unbekanntes bleiben beim WLAN; nur „ble“ wählt Bluetooth', async () => {
+  for (const [stored, expected] of [[undefined, 'wlan'], ['wlan', 'wlan'], ['ble', 'ble'], ['usb', 'wlan'], [1, 'wlan']] as const) {
+    const adapter = createFakeKeyValueAdapter({ [SETTINGS_KEY]: JSON.stringify({ defaultOs: 'win_de', bridgeTransport: stored }) })
+    const s = await createSettingsRepository(adapter).loadSettings()
+    assert.equal(s.bridgeTransport, expected, String(stored))
+    assert.equal(s.bleDeviceId, null)
+  }
 })
 
 test('Settings zurücksetzen', async () => {
@@ -128,7 +137,7 @@ test('Settings-Repository speichert NUR die bekannten Felder (kein Protokoll/Fre
     protocols: [{ id: 'x' }], patientName: 'Mustermann',
   })
   const stored = JSON.parse(adapter.dump()[SETTINGS_KEY])
-  assert.deepEqual(Object.keys(stored).sort(), ['appUpdateCheck', 'caseDraftTtlHours', 'defaultOs', 'defaultProtocolId', 'dismissedHints', 'hapticsLevel', 'headingFill', 'headingPattern', 'headingWidth', 'lastSelectedProtocolId', 'optionSearchPosition', 'picoBaseUrl', 'privacyNoticeAccepted', 'pznAutoCheck', 'scannerDiagnostics', 'scannerMode', 'theme', 'themeFamily', 'typingDelayMs'])
+  assert.deepEqual(Object.keys(stored).sort(), ['appUpdateCheck', 'bleDeviceId', 'bleDeviceName', 'bridgeTransport', 'caseDraftTtlHours', 'defaultOs', 'defaultProtocolId', 'diagLog', 'diagLogExtended', 'diagRetentionDays', 'dismissedHints', 'hapticsLevel', 'headingFill', 'headingPattern', 'headingWidth', 'lastSelectedProtocolId', 'optionSearchPosition', 'picoBaseUrl', 'privacyNoticeAccepted', 'pznAutoCheck', 'scannerDiagnostics', 'scannerMode', 'scannerZoom', 'theme', 'themeFamily', 'typingDelayMs'])
   assert.ok(!('protocols' in stored) && !('patientName' in stored))
 })
 
@@ -157,6 +166,35 @@ test('appUpdateCheck: Default an, auch fuer Bestandsdaten ohne Feld; bewusstes A
   assert.equal((await createSettingsRepository(alt).loadSettings()).appUpdateCheck, true)
   const aus = createFakeKeyValueAdapter({ [SETTINGS_KEY]: JSON.stringify({ ...DEFAULT_SETTINGS, appUpdateCheck: false }) })
   assert.equal((await createSettingsRepository(aus).loadSettings()).appUpdateCheck, false)
+})
+
+test('Fehlerprotokoll: Standard aus, auch für alte Stände; zweite Stufe nur mit der ersten; Aufbewahrung aus der Auswahl', async () => {
+  assert.equal(DEFAULT_SETTINGS.diagLog, false)
+  assert.equal(DEFAULT_SETTINGS.diagLogExtended, false)
+  assert.equal(DEFAULT_SETTINGS.diagRetentionDays, 7)
+  const load = async (stored: unknown) =>
+    createSettingsRepository(createFakeKeyValueAdapter({ [SETTINGS_KEY]: JSON.stringify(stored) })).loadSettings()
+  const { diagLog: _a, diagLogExtended: _b, diagRetentionDays: _c, ...ohneFeld } = DEFAULT_SETTINGS
+  assert.deepEqual(await load(ohneFeld), DEFAULT_SETTINGS, 'alter Stand: aus')
+  for (const bad of ['true', 1, null, {}]) assert.equal((await load({ ...DEFAULT_SETTINGS, diagLog: bad })).diagLog, false, JSON.stringify(bad))
+  assert.equal((await load({ ...DEFAULT_SETTINGS, diagLog: false, diagLogExtended: true })).diagLogExtended, false, 'erweitert nie ohne Aufzeichnung')
+  assert.equal((await load({ ...DEFAULT_SETTINGS, diagLog: true, diagLogExtended: true })).diagLogExtended, true)
+  for (const d of [1, 3, 7, 30]) assert.equal((await load({ ...DEFAULT_SETTINGS, diagRetentionDays: d })).diagRetentionDays, d)
+  for (const bad of [0, 2, 365, '30x', null]) assert.equal((await load({ ...DEFAULT_SETTINGS, diagRetentionDays: bad })).diagRetentionDays, 7, JSON.stringify(bad))
+})
+
+test('scannerZoom: Standard leer, auch für alte Stände ohne Feld; nur bekannte Scan-Arten mit gültigem Zoom', async () => {
+  assert.deepEqual(DEFAULT_SETTINGS.scannerZoom, {})
+  const load = async (stored: unknown) =>
+    createSettingsRepository(createFakeKeyValueAdapter({ [SETTINGS_KEY]: JSON.stringify(stored) })).loadSettings()
+  // Alter Speicherstand (vor dem Update) ohne Feld: lädt unverändert, Scanner startet wie bisher mit Start-Zoom.
+  const { scannerZoom: _, ...ohneFeld } = DEFAULT_SETTINGS
+  assert.deepEqual(await load({ ...ohneFeld, defaultOs: 'mac_de', scannerDiagnostics: true }), { ...DEFAULT_SETTINGS, defaultOs: 'mac_de', scannerDiagnostics: true })
+  // Gültige Werte bleiben, auf zwei Stellen gerundet.
+  assert.deepEqual((await load({ ...DEFAULT_SETTINGS, scannerZoom: { packung: 2.345, medikationsplan: 1, qr: 0.6 } })).scannerZoom, { packung: 2.35, medikationsplan: 1, qr: 0.6 })
+  // Unbekannte Scan-Arten und unbrauchbare Werte fallen weg.
+  assert.deepEqual((await load({ ...DEFAULT_SETTINGS, scannerZoom: { packung: '2', qr: -1, medikationsplan: null, fremd: 3 } })).scannerZoom, {})
+  for (const bad of [null, 'x', 3, [], true]) assert.deepEqual((await load({ ...DEFAULT_SETTINGS, scannerZoom: bad })).scannerZoom, {}, JSON.stringify(bad))
 })
 
 test('picoBaseUrl: nur http(s) erlaubt, sonst Default', async () => {

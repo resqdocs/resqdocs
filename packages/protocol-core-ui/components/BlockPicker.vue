@@ -12,7 +12,7 @@ import type { Container } from '@resqdocs/protocol-core/model'
 import { blockStructureLabel } from '../blockSummary.ts'
 import { useBlockLibrary } from '../useBlockLibrary.ts'
 
-withDefaults(defineProps<{ title?: string }>(), { title: 'Gespeicherten Abschnitt einfügen' })
+withDefaults(defineProps<{ title?: string }>(), { title: 'Protokollbaustein einfügen' })
 const emit = defineEmits<{ select: [block: Container]; close: [] }>()
 
 const { blocks, loaded, reload } = useBlockLibrary()
@@ -53,7 +53,7 @@ function confirm(): void {
         </p>
 
         <template v-if="blocks.length">
-          <select v-model="sel" class="select select-bordered select-sm w-full" aria-label="Gespeicherten Abschnitt auswählen">
+          <select v-model="sel" class="select select-bordered select-sm w-full" aria-label="Protokollbaustein auswählen">
             <option v-for="b in blocks" :key="b.id" :value="b.id">{{ (b.title && b.title.trim()) || '(ohne Titel)' }}</option>
           </select>
           <p v-if="selected" class="max-h-32 overflow-y-auto rounded-lg bg-base-200 p-2 text-xs text-base-content/75">
@@ -62,7 +62,7 @@ function confirm(): void {
           </p>
         </template>
         <p v-else-if="loaded" class="px-2 py-6 text-center text-sm text-base-content/75">
-          Noch keine gespeicherten Abschnitte. Unter den Eigenschaften eines Abschnitts „Für andere Vorlagen speichern“ wählen.
+          Noch keine Protokollbausteine. Unter den Eigenschaften eines Abschnitts „Als Protokollbaustein speichern“ wählen.
         </p>
         <p v-else class="px-2 py-6 text-center text-sm text-base-content/75">Lade …</p>
 

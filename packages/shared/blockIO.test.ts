@@ -80,3 +80,33 @@ test('KOMPAT: Feld mit customMultiline (Version 1) wird akzeptiert und bleibt er
     assert.equal(f.customMultiline, true)
   }
 })
+
+test('Verneinte/„individuell“-Bedingungen tragen beim Export und Import den Platzhalter für ältere Apps (wie Vorlagen)', async () => {
+  const { LEGACY_GUARD_OPTION } = await import('./dependencies.ts')
+  const { exportCollection } = await import('./collectionIO.ts')
+  const block: Container = {
+    ...sample(),
+    children: [
+      { type: 'field', id: 'rea', title: 'Reanimation', options: ['ja', 'nein'] } as never,
+      { type: 'field', id: 'z', title: 'Z', default: 'x', dependsOn: { conditions: [{ fieldId: 'rea', options: [], notOptions: ['ja'] }] }, defaultWhen: [{ fieldId: 'rea', options: [], custom: true, value: 'y' }] } as never,
+    ],
+  }
+  const guardedOf = (tree: Container) => {
+    const z = tree.children[1] as unknown as { dependsOn: { conditions: { options: string[] }[] }; defaultWhen: { options: string[] }[] }
+    return [z.dependsOn.conditions[0].options, z.defaultWhen[0].options]
+  }
+  // Export (Datei, Link/QR, Sicherung): Platzhalter drin
+  const exported = JSON.parse(exportBlock(block)).tree as Container
+  assert.deepEqual(guardedOf(exported), [[LEGACY_GUARD_OPTION], [LEGACY_GUARD_OPTION]])
+  // Sammlung mit mehreren Teilen nutzt exportBlock
+  const items = JSON.parse(exportCollection({ templates: [], blocks: [block, sample('blk-2')], snippets: [] })) as { tree: Container }[]
+  assert.deepEqual(guardedOf(items[0].tree), [[LEGACY_GUARD_OPTION], [LEGACY_GUARD_OPTION]])
+  // Import fremd erzeugter Datei ohne Platzhalter: wird ergänzt
+  const raw = JSON.stringify({ schema: BLOCK_SCHEMA, version: BLOCK_VERSION, tree: block })
+  const r = parseBlock(raw)
+  assert.ok(r.ok)
+  if (r.ok) assert.deepEqual(guardedOf(r.tree), [[LEGACY_GUARD_OPTION], [LEGACY_GUARD_OPTION]])
+  // Ohne Verneinung ändert sich nichts (gleiche Datei wie vorher)
+  const plain = sample()
+  assert.deepEqual(JSON.parse(exportBlock(plain)).tree, plain)
+})

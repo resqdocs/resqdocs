@@ -14,8 +14,10 @@ test('zwei Seiten nur unter lg: Liste oder Vorlage', () => {
   assert.match(view, /const screen = ref<'liste' \| 'vorlage'>\('liste'\)/, 'der Tab beginnt mit der Liste')
   assert.match(view, /const showList = computed\(\(\) => isLg\.value \|\| screen\.value === 'liste'\)/)
   assert.match(view, /const showEditor = computed\(\(\) => isLg\.value \|\| screen\.value === 'vorlage'\)/)
-  // Die Liste bleibt eingehängt (v-show): Sie nimmt eingehende Links und Dateien an.
-  assert.match(view, /<LibraryBar v-show="showList" :navigate="!isLg" @open="openTemplate" \/>/)
+  // Die Liste bleibt eingehängt (v-show): Sie nimmt eingehende Links und Dateien an. Seit 2026-12-16 in drei Gruppen;
+  // die Protokollvorlagen hängen im Slot „persistent“ der Gruppe, auch zugeklappt (nur ihre Zeilen verschwinden).
+  assert.match(view, /<div v-show="showList" class="space-y-3" data-vorlagen-liste>/)
+  assert.match(view, /<template #persistent>[\s\S]*?<LibraryBar ref="libraryBar" :navigate="!isLg" :hide-list="!gruppeOffen\.proto" @open="openTemplate" @picked="scrollToEditor" \/>/)
   assert.match(view, /<template v-if="showEditor">/)
   assert.match(view, /watch\(incomingOpen, \(item\) => \{\s*if \(item\) screen\.value = 'liste'/)
 })
@@ -37,9 +39,9 @@ test('Liste am Handy: die Zeile führt weiter (›), kein Häkchen und keine Her
   assert.match(list, /<span v-if="navigate" class="shrink-0 text-base-content\/75" aria-hidden="true">›<\/span>/)
   assert.match(list, /<span v-if="!navigate && p\.id === editorActiveId" class="shrink-0" aria-hidden="true">✓<\/span>/)
   assert.match(list, /:class="!navigate && p\.id === editorActiveId \? 'bg-primary\/10 font-semibold text-primary' : 'hover:bg-base-200'"/)
-  // Die Liste ist dort die Seite: nicht einklappbar.
-  assert.match(list, /<h2 v-if="navigate"[^>]*>Vorlagen<\/h2>/)
-  assert.match(list, /<ul v-if="navigate \|\| !collapsed"/)
+  // Titel, Zahl und Aufklappen trägt die Gruppe „Protokollvorlagen“ (LibraryGroup); zugeklappt verschwinden die Zeilen.
+  assert.match(list, /<ul v-if="!hideList"/)
+  assert.match(view, /<LibraryGroup v-model:open="gruppeOffen\.proto" group="proto"/)
 })
 
 test('der Speicher-Status bleibt auf der Seite der Vorlage sichtbar', () => {
@@ -49,4 +51,10 @@ test('der Speicher-Status bleibt auf der Seite der Vorlage sichtbar', () => {
 
 test('Tipp auf den aktiven Tab führt zur Liste zurück', () => {
   assert.match(app, /if \(pageHeader\.value\) pageHeader\.value\.close\(\)\s*else scrollTabToTop\(tab\)/)
+})
+
+test('alle drei Gruppen mit ⓘ, damit Pfeile und ⓘ bündig untereinander stehen (Maintainer 2026-12-16)', () => {
+  const groups = [...view.matchAll(/<LibraryGroup [^>]*>/g)].map((m) => m[0])
+  assert.equal(groups.length, 3)
+  for (const g of groups) assert.match(g, /:info="INFO\.\w+"/, g)
 })

@@ -1,6 +1,6 @@
 // importPick.ts — Zustand der Import-Auswahl (ImportPickList): Startwerte und Umsetzung in Entscheidungen.
 // Rein, ohne Vue: im Node-Test prüfbar und von App und Online-Editor gleich genutzt. Gilt für Vorlagen,
-// gespeicherte Abschnitte und Textbausteine (Sammlung, collectionIO).
+// Protokollbausteine und Textvorlagen (Sammlung, collectionIO).
 import type { Container, Node } from '@resqdocs/protocol-core/model'
 import type { ImportChoice } from '@resqdocs/protocol-core/library'
 import type { NamedChoice } from '@resqdocs/protocol-core/namedImport'
@@ -48,7 +48,7 @@ export function initialRows(items: readonly { title?: string }[], blocked?: read
 export function toChoices(trees: readonly Container[], rows: readonly PickRow[]): ImportChoice[] {
   return trees.flatMap((tree, i) => (rows[i]?.take ? [{ tree, name: rows[i].name, overwrite: rows[i].overwrite }] : []))
 }
-/** Dasselbe für gespeicherte Abschnitte und Textbausteine (planNamedImport). */
+/** Dasselbe für Protokollbausteine und Textvorlagen (planNamedImport). */
 export function toNamedChoices<T>(items: readonly T[], rows: readonly PickRow[]): NamedChoice<T>[] {
   return items.flatMap((item, i) => (rows[i]?.take ? [{ item, name: rows[i].name, overwrite: rows[i].overwrite }] : []))
 }

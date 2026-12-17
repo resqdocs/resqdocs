@@ -10,7 +10,9 @@
 
 import { ref, computed } from 'vue'
 import type { Container, Node } from '@resqdocs/protocol-core/model'
-import { createContainer, createField, createFunction, createSnippetField, addChild as addChildOp, updateNode, removeNode, moveChild, moveUp as moveUpOp, moveDown as moveDownOp, reparent as reparentOp, indentChild, outdentChild } from '@resqdocs/protocol-core/creator'
+import { snippetTemplateNode } from '@resqdocs/protocol-core/snippetGaps'
+import { clozeOf } from '@resqdocs/protocol-core/cloze'
+import { findNode, createContainer, createField, createFunction, addChild as addChildOp, updateNode, removeNode, moveChild, moveUp as moveUpOp, moveDown as moveDownOp, reparent as reparentOp, indentChild, outdentChild } from '@resqdocs/protocol-core/creator'
 import type { FunctionKind } from '@resqdocs/protocol-core/model'
 import {
   collidesId,
@@ -52,9 +54,15 @@ function mutateEditor(fn: (tree: Container) => Container): void {
   protocols.value = protocols.value.map((p) => (p.id === id ? fn(p) : p))
 }
 
+/** Ist parentId ein Lückentext-Abschnitt der editor-aktiven Vorlage? */
+function inCloze(parentId: string): boolean {
+  const parent = findNode(editorRoot.value, parentId)
+  return parent?.type === 'container' && clozeOf(parent) !== null
+}
+
 export function useProtocolTree() {
   return {
-    root: editorRoot, // Editor schreibt/liest die editor-aktive Vorlage
+    root: editorRoot, // Editor schreibt/liest die editor-aktive Protokollvorlage
     editorRoot,
     einsatzRoot,
     protocols,
@@ -67,15 +75,20 @@ export function useProtocolTree() {
       mutateEditor((t) => updateNode(t, id, patch))
     },
     addChild(parentId: string, kind: 'container' | 'field' | 'function', functionKind: FunctionKind = 'medikamentenplan'): Node {
-      const child = kind === 'function' ? createFunction(nextId(), functionKind) : kind === 'field' ? createField(nextId()) : createContainer(nextId())
+      const made = kind === 'function' ? createFunction(nextId(), functionKind) : kind === 'field' ? createField(nextId()) : createContainer(nextId())
+      // Im Lückentext-Abschnitt stehen neue Felder und Funktionen fortlaufend in der Zeile des Satzes (Maintainer
+      // 2026-12-14); per Schalter wieder auf eigener Zeile. Bestehende Elemente bleiben, wie sie sind.
+      const child = kind !== 'container' && inCloze(parentId) ? ({ ...made, inline: true } as Node) : made
       mutateEditor((t) => addChildOp(t, parentId, child))
       return child
     },
     /** Snippet aus der Bibliothek als Feld-Vorgabe einfuegen: ein normales Field mit default=Snippet-Text,
      *  ohne Titel (showTitle:false), mehrzeiliger Text -> multiline (grosses Textfeld). Bewusst KEIN
-     *  eingefrorener Text: das Feld bleibt im Einsatz editier-/ausschliessbar (Tri-State) wie jedes andere. */
-    insertSnippet(parentId: string, text: string): Node {
-      const field: Node = createSnippetField(nextId(), text)
+     *  eingefrorener Text: das Feld bleibt im Einsatz editier-/ausschliessbar (Tri-State) wie jedes andere.
+     *  Mit Lücken ({{…}}) entsteht stattdessen ein Lückentext-Abschnitt (snippetTemplateNode), Titel = `title`. */
+    insertSnippet(parentId: string, text: string, title = ''): Node {
+      const made: Node = snippetTemplateNode(text, title, nextId)
+      const field: Node = made.type === 'field' && inCloze(parentId) ? { ...made, inline: true } : made
       mutateEditor((t) => addChildOp(t, parentId, field))
       return field
     },
@@ -124,7 +137,7 @@ export function useProtocolTree() {
     },
 
     // --- Bibliothek ---
-    addProtocol(title = 'Neue Vorlage'): Container {
+    addProtocol(title = 'Neue Protokollvorlage'): Container {
       const p: Container = { ...createContainer(nextId()), title }
       protocols.value = [...protocols.value, p]
       editorActiveId.value = p.id

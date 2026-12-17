@@ -22,6 +22,8 @@ const FILES = [
   'components/BlockPicker.vue',
   'components/MoveToPicker.vue',
   'components/SnippetPicker.vue',
+  'components/snippet/SnippetGapInsert.vue',
+  'components/snippet/SnippetText.vue',
   'components/functions/MedplanFunction.vue',
   'components/functions/SgarbossaSheet.vue',
   'components/functions/BmiSheet.vue',

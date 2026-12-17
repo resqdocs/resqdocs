@@ -6,7 +6,8 @@
 // Datenschutz: Das Plugin gibt nur den gelesenen Inhalt zurueck, nie Bilder. Den Inhalt hier NICHT loggen.
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { decodeScanBytes, normalizeScanFormat, type ScanCharset, type ScanProfile, type ScanResultFormat } from './scanProfiles.ts'
-import { ownScreenGate } from '../backup/autoBackupTrigger.ts'
+import { ownScreenGate, type OwnScreenGate } from '../backup/autoBackupTrigger.ts'
+import { sanitizeScanZoom } from './scanZoom.ts'
 
 /** Ein Code aus der Liste des Mehrfach-Modus, wie ihn das Plugin liefert. */
 export interface PluginScanItem {
@@ -18,10 +19,11 @@ export interface PluginScanItem {
 /**
  * Antwort des Plugins. `items` kommt nur mit Schalter bzw. im Mehrfach-Modus (alle Codes in Scan-Reihenfolge,
  * auch der erste; format/bytesBase64/text auf oberster Ebene sind die des ersten), `multiOn` nur mit Schalter.
+ * `zoom` = Zoom beim Schliessen (Vielfaches der Hauptlinse), `userZoomed` = der Nutzer hat selbst gezoomt.
  */
 export type PluginResult =
-  | { status: 'found'; format: string; bytesBase64: string; text: string; diag?: string; items?: PluginScanItem[]; multiOn?: boolean }
-  | { status: 'cancelled'; diag?: string; multiOn?: boolean }
+  | { status: 'found'; format: string; bytesBase64: string; text: string; diag?: string; items?: PluginScanItem[]; multiOn?: boolean; zoom?: number; userZoomed?: boolean }
+  | { status: 'cancelled'; diag?: string; multiOn?: boolean; zoom?: number; userZoomed?: boolean }
   | { status: 'denied' }
   | { status: 'error'; code: string; diag?: string }
 
@@ -57,6 +59,11 @@ export interface PluginScanOptions {
   duplicateLabel?: string
   /** PZN (8-stellig), die schon in der Liste stehen. */
   known?: string[]
+  /**
+   * Gemerkter Zoom dieser Scan-Art (Vielfaches der Hauptlinse, scanZoom.ts). Nur wenn vorhanden: Der Scanner setzt
+   * ihn sofort und laesst Start-Zoom und verzoegerten Start-Zoom weg.
+   */
+  rememberedZoom?: number
 }
 
 interface ResQScannerPlugin {
@@ -85,6 +92,8 @@ export interface NativeMultiScanOptions {
 export interface NativeScanOptions {
   showDiagnostics?: boolean
   multi?: NativeMultiScanOptions
+  /** Gemerkter Zoom dieser Scan-Art (settings.scannerZoom); fehlt er, gilt der Start-Zoom des Scanners. */
+  rememberedZoom?: number
 }
 
 /** Ein Code aus dem Mehrfach-Scan, dekodiert wie das Einzelergebnis. */
@@ -96,13 +105,16 @@ export interface NativeScanItem {
 /**
  * Ergebnis der Bruecke. Mit `multi` traegt `found` zusaetzlich `items` (alle Codes in Scan-Reihenfolge, auch
  * der erste; raw/format auf oberster Ebene sind die des ersten) und `multiOn` (letzte Schalterstellung);
- * `cancelled` traegt dann ebenfalls `multiOn`.
+ * `cancelled` traegt dann ebenfalls `multiOn`. `userZoom` gibt es nur, wenn der Nutzer selbst gezoomt hat: Diesen
+ * Zoom merkt sich die App fuer die Scan-Art.
  */
 export type NativeScanOutcome =
-  | { status: 'found'; raw: string; format: ScanResultFormat; diag: string; items?: NativeScanItem[]; multiOn?: boolean }
-  | { status: 'cancelled'; diag: string; multiOn?: boolean }
+  | { status: 'found'; raw: string; format: ScanResultFormat; diag: string; items?: NativeScanItem[]; multiOn?: boolean; userZoom?: number }
+  | { status: 'cancelled'; diag: string; multiOn?: boolean; userZoom?: number }
   | { status: 'denied' }
   | { status: 'error'; message: string; diag: string }
+  /** Ein neuerer Scan hat diesen abgeloest; seine (spaete) Antwort zaehlt nicht mehr. */
+  | { status: 'superseded' }
 
 /**
  * CSS-Farbe -> #rrggbb ueber ein 1-Pixel-Canvas: daisyUI-Themes liefern teils oklch(), das kein
@@ -147,7 +159,8 @@ export function nativeScannerAvailable(): boolean {
 
 /**
  * Optionen fuer den Plugin-Aufruf. Ohne `opts.multi` entstehen genau die bisherigen Felder; mit `multi`
- * kommen Anfangsstellung, Schalter-Beschriftung, Texte und die bekannten PZN dazu.
+ * kommen Anfangsstellung, Schalter-Beschriftung, Texte und die bekannten PZN dazu. `rememberedZoom` geht nur mit,
+ * wenn ein gueltiger gemerkter Zoom vorliegt.
  */
 export function buildPluginScanOptions(profile: ScanProfile, opts: NativeScanOptions, theme: ScannerTheme | undefined): PluginScanOptions {
   const options: PluginScanOptions = {
@@ -162,6 +175,8 @@ export function buildPluginScanOptions(profile: ScanProfile, opts: NativeScanOpt
     showDiagnostics: opts.showDiagnostics ?? false,
     theme,
   }
+  const remembered = sanitizeScanZoom(opts.rememberedZoom)
+  if (remembered !== null) options.rememberedZoom = remembered
   const multi = opts.multi
   if (!multi) return options
   return {
@@ -176,9 +191,15 @@ export function buildPluginScanOptions(profile: ScanProfile, opts: NativeScanOpt
   }
 }
 
+/** Zoom zum Merken: nur, wenn der Nutzer selbst gezoomt hat und der Wert gueltig ist. */
+function userZoomOf(r: { zoom?: number; userZoomed?: boolean }): number | null {
+  return r.userZoomed === true ? sanitizeScanZoom(r.zoom) : null
+}
+
 /**
  * Antwort des Plugins -> Ergebnis der Bruecke. `items` und `multiOn` werden nur uebernommen, wenn das Plugin
  * sie liefert; jeder Eintrag wird wie das Einzelergebnis dekodiert (Zeichensatz des Profils, neutrales Format).
+ * `userZoom` nur bei eigenem Zoomen des Nutzers (userZoomed) mit gueltigem Wert.
  */
 export function mapPluginResult(r: PluginResult, charset: ScanCharset): NativeScanOutcome {
   switch (r.status) {
@@ -193,11 +214,15 @@ export function mapPluginResult(r: PluginResult, charset: ScanCharset): NativeSc
         outcome.items = r.items.map((item) => ({ raw: decodeScanBytes(item.bytesBase64, charset), format: normalizeScanFormat(item.format) }))
       }
       if (typeof r.multiOn === 'boolean') outcome.multiOn = r.multiOn
+      const zoom = userZoomOf(r)
+      if (zoom !== null) outcome.userZoom = zoom
       return outcome
     }
     case 'cancelled': {
       const outcome: NativeScanOutcome = { status: 'cancelled', diag: r.diag ?? '' }
       if (typeof r.multiOn === 'boolean') outcome.multiOn = r.multiOn
+      const zoom = userZoomOf(r)
+      if (zoom !== null) outcome.userZoom = zoom
       return outcome
     }
     case 'denied':
@@ -207,18 +232,40 @@ export function mapPluginResult(r: PluginResult, charset: ScanCharset): NativeSc
   }
 }
 
-/** Startet den nativen Scanner mit einem Profil. Wirft nicht. */
-export async function scanNative(profile: ScanProfile, opts: NativeScanOptions = {}): Promise<NativeScanOutcome> {
-  let r: PluginResult
-  // Der Scanner ist ein eigener Vollbild-Screen (Android: eigene Activity). Solange er offen ist, darf die
-  // automatische Sicherung nicht anlaufen, sonst warten die PZN-Abfragen nach dem Scan auf sie.
-  const release = ownScreenGate.hold()
-  try {
-    r = await ResQScanner.scan(buildPluginScanOptions(profile, opts, scannerTheme()))
-  } catch (e) {
-    return { status: 'error', message: (e as Error)?.message || 'Scanner nicht verfügbar', diag: '' }
-  } finally {
-    release()
+/**
+ * Fuehrt die Plugin-Aufrufe nacheinander: Es zaehlt immer nur der neueste. Ein neuer Scan loest einen aelteren ab,
+ * dessen Antwort ausgeblieben ist (hing das Promise, blieb der Knopf „QR-Code scannen“ bis zum Neustart wirkungslos).
+ * Der abgeloeste gibt die Sperre fuer die automatische Sicherung sofort frei, und kommt seine Antwort doch noch,
+ * liefert er 'superseded' statt eines Ergebnisses.
+ */
+export function createNativeScanRunner(scan: (options: PluginScanOptions) => Promise<PluginResult>, gate: OwnScreenGate) {
+  let generation = 0
+  let releaseCurrent: (() => void) | null = null
+  return async function run(profile: ScanProfile, opts: NativeScanOptions = {}, theme: () => ScannerTheme | undefined = () => undefined): Promise<NativeScanOutcome> {
+    const mine = ++generation
+    releaseCurrent?.()
+    // Der Scanner ist ein eigener Vollbild-Screen (Android: eigene Activity). Solange er offen ist, darf die
+    // automatische Sicherung nicht anlaufen, sonst warten die PZN-Abfragen nach dem Scan auf sie.
+    const release = gate.hold()
+    releaseCurrent = release
+    let r: PluginResult
+    try {
+      r = await scan(buildPluginScanOptions(profile, opts, theme()))
+    } catch (e) {
+      if (mine !== generation) return { status: 'superseded' }
+      return { status: 'error', message: (e as Error)?.message || 'Scanner nicht verfügbar', diag: '' }
+    } finally {
+      release()
+      if (releaseCurrent === release) releaseCurrent = null
+    }
+    if (mine !== generation) return { status: 'superseded' }
+    return mapPluginResult(r, profile.charset)
   }
-  return mapPluginResult(r, profile.charset)
+}
+
+const runNativeScan = createNativeScanRunner((options) => ResQScanner.scan(options), ownScreenGate)
+
+/** Startet den nativen Scanner mit einem Profil. Wirft nicht. */
+export function scanNative(profile: ScanProfile, opts: NativeScanOptions = {}): Promise<NativeScanOutcome> {
+  return runNativeScan(profile, opts, scannerTheme)
 }

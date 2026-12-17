@@ -3,7 +3,7 @@
 // Reihenfolge, wie auf Android gewohnt: erst das oberste Fenster, dann die geöffnete Unterseite des sichtbaren
 // Tabs, dann vom Nebentab zurück zum Einsatz, und erst dort übernimmt das System (die App geht in den Hintergrund).
 
-export type BackTab = 'einsatz' | 'protokolle' | 'bausteine' | 'einstellungen'
+export type BackTab = 'einsatz' | 'protokolle' | 'einstellungen'
 
 /** Der Tab, an dem „Zurück“ endet. */
 export const HOME_TAB: BackTab = 'einsatz'

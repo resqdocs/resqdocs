@@ -1,9 +1,9 @@
-// Übernehmen von Textbausteinen aus einer Sammlung (Schreibwege als Parameter) und die Ergebnis-Meldung.
+// Übernehmen von Textvorlagen aus einer Sammlung (Schreibwege als Parameter) und die Ergebnis-Meldung.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { importSnippetsWithChoices, importMessage } from './importNamed.ts'
 
-test('Textbausteine: neu, überschreiben und „(Import)“; Fehler gehen nicht still verloren', async () => {
+test('Textvorlagen: neu, überschreiben und „(Import)“; Fehler gehen nicht still verloren', async () => {
   const lib = [{ id: 's1', title: 'Übergabe', text: 'alt' }]
   const calls: string[] = []
   const r = await importSnippetsWithChoices(
@@ -22,7 +22,7 @@ test('Textbausteine: neu, überschreiben und „(Import)“; Fehler gehen nicht 
   assert.deepEqual({ added: r.added, overwritten: r.overwritten, renamed: r.renamed, failed: r.failed }, { added: 1, overwritten: 1, renamed: 1, failed: ['Kaputt'] })
   assert.equal(
     importMessage({ trees: 1, treesOverwritten: 0, treesRenamed: 0, blocks: null, snippets: r }),
-    '1 Vorlage, 2 Textbausteine übernommen. 1 vorhandener Eintrag ersetzt. 1 mit dem Zusatz „(Import)“, weil der Name schon vergeben war. Nicht gespeichert: „Kaputt“.',
+    '1 Protokollvorlage, 2 Textvorlagen übernommen. 1 vorhandener Eintrag ersetzt. 1 mit dem Zusatz „(Import)“, weil der Name schon vergeben war. Nicht gespeichert: „Kaputt“.',
   )
 })
 

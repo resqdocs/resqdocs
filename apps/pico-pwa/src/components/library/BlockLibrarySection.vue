@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appTransferConfig } from '@/diagnostics/transferConfig'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { App as CapApp } from '@capacitor/app'
 import type { Container } from '@resqdocs/protocol-core/model'
@@ -19,6 +20,8 @@ import ConfirmDialog from '@resqdocs/protocol-core-ui/components/ConfirmDialog.v
 import InfoTip from '@resqdocs/protocol-core-ui/components/InfoTip.vue'
 import { INFO } from '@resqdocs/protocol-core-ui/terms'
 import { focusWhenAttached } from '@resqdocs/protocol-core-ui/focusAttached'
+
+defineProps<{ grouped?: boolean }>()
 
 /**
  * Blöcke im Bausteine-Menü (Rework Slice 2): wiederverwendbare v1-Container-Teilbäume. Mode-in-place
@@ -153,9 +156,8 @@ const importFile = ref<HTMLInputElement | null>(null)
 const ioMsg = ref<{ kind: 'ok' | 'err'; text: string } | null>(null)
 
 // --- Als verschlüsselten Kurz-Link teilen (Transfer, wie bei Vorlagen) ---
-const transferCfg = (import.meta.env.VITE_TRANSFER_URL as string | undefined)
-  ? { baseUrl: import.meta.env.VITE_TRANSFER_URL as string }
-  : undefined
+// Basis-Adresse wie bisher (VITE_TRANSFER_URL), dazu Status und Dauer im Fehlerprotokoll (diagnostics/transferConfig.ts).
+const transferCfg = appTransferConfig
 const { ttl: shareTtl, shareBusy, shareLink, shareError, share: shareStart, reset: shareReset } = useTransferShare(transferCfg)
 const { short: shortWanted, shortBusy, shortError, shownLink, displayLink, displayLabel, isCode, copyFailed, copyShown } = useShortLink(() => shareLink.value, transferCfg)
 const shareOpenId = ref<string | null>(null)
@@ -238,7 +240,7 @@ async function exportDownload(b: Container): Promise<void> {
   try {
     // shareJson: nativ Cache-Datei + System-Share-Sheet („In Dateien sichern"/Teilen/AirDrop), Web -> Blob-
     // Download. Der rohe <a download>-Blob funktioniert in der nativen WebView NICHT.
-    await shareJson(`baustein-${name}.json`, exportBlock(src), 'Abschnitt exportieren')
+    await shareJson(`baustein-${name}.json`, exportBlock(src), 'Protokollbaustein exportieren')
   } catch (err) {
     const m = err instanceof Error ? err.message : String(err)
     if (!/cancel|abbruch/i.test(m)) ioMsg.value = { kind: 'err', text: 'Export fehlgeschlagen: ' + m } // Nutzer-Abbruch nicht als Fehler
@@ -249,13 +251,14 @@ async function exportDownload(b: Container): Promise<void> {
 </script>
 
 <template>
-  <section class="card bg-base-100 shadow">
-    <div class="card-body gap-2 p-4">
+  <!-- grouped: im Tab Vorlagen als Inhalt einer Gruppe (VorlagenListe); Titel, Zahl und ⓘ stehen dann im Gruppenkopf. -->
+  <section :class="grouped ? '' : 'card bg-base-100 shadow'">
+    <div :class="grouped ? 'space-y-2' : 'card-body gap-2 p-4'">
       <div class="flex items-center gap-2">
-        <h3 class="font-semibold">Gespeicherte Abschnitte</h3>
-        <InfoTip :info="INFO.savedSections" />
-        <span v-if="blocks.length" class="badge badge-neutral badge-sm">{{ blocks.length }}</span>
-        <button class="btn btn-ghost btn-sm ml-auto min-h-11 min-w-11 px-1.5" type="button" aria-label="Gespeicherten Abschnitt aus Datei importieren" title="Aus Datei importieren" data-import-file @click="pickImportFile">
+        <h3 v-if="!grouped" class="font-semibold">Protokollbausteine</h3>
+        <InfoTip v-if="!grouped" :info="INFO.savedSections" />
+        <span v-if="!grouped && blocks.length" class="badge badge-neutral badge-sm">{{ blocks.length }}</span>
+        <button class="btn btn-ghost btn-sm ml-auto min-h-11 min-w-11 px-1.5" type="button" aria-label="Protokollbaustein aus Datei importieren" title="Aus Datei importieren" data-import-file @click="pickImportFile">
           <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12" /><path d="M8 11l4 4 4-4" /><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" /></svg>
         </button>
       </div>
@@ -272,7 +275,7 @@ async function exportDownload(b: Container): Promise<void> {
           v-if="editingId !== b.id"
           type="button"
           class="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-xl border border-base-300 bg-base-100 px-3 py-2 text-left shadow-sm active:bg-base-200"
-          :aria-label="`Abschnitt ${summaryTitle(b)} — umbenennen`"
+          :aria-label="`Protokollbaustein ${summaryTitle(b)} — umbenennen`"
           @click="openEdit(b)"
         >
           <span class="min-w-0 flex-1 truncate text-sm">
@@ -296,20 +299,20 @@ async function exportDownload(b: Container): Promise<void> {
               v-model="draftTitle"
               class="input input-sm flex-1 font-medium"
               placeholder="Titel"
-              aria-label="Titel des Abschnitts"
+              aria-label="Titel des Protokollbausteins"
             />
-            <button type="button" class="btn btn-ghost btn-sm btn-circle min-h-11 min-w-11 text-error" :aria-label="`Abschnitt ${draftTitle || 'ohne Titel'} löschen`" @click="pendingDelete = b.id">✕</button>
+            <button type="button" class="btn btn-ghost btn-sm btn-circle min-h-11 min-w-11 text-error" :aria-label="`Protokollbaustein ${draftTitle || 'ohne Titel'} löschen`" @click="pendingDelete = b.id">✕</button>
           </div>
-          <p class="px-1 text-xs text-base-content/75">Gespeicherter Abschnitt · {{ blockStructureLabel(b) }}</p>
+          <p class="px-1 text-xs text-base-content/75">Protokollbaustein · {{ blockStructureLabel(b) }}</p>
           <div class="flex flex-wrap justify-end gap-2">
             <button type="button" class="btn btn-ghost btn-sm min-h-11 min-w-11 px-1.5" :aria-label="copiedId === b.id ? 'Kopiert' : 'Als Text kopieren'" title="Kopieren" @click="exportCopy(b)">
               <svg v-if="copiedId === b.id" class="size-5 text-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5" /></svg>
               <svg v-else class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" /></svg>
             </button>
-            <button type="button" class="btn btn-ghost btn-sm min-h-11 min-w-11 px-1.5" aria-label="Abschnitt als Datei exportieren" title="Als Datei exportieren" :disabled="sharing" @click="exportDownload(b)">
+            <button type="button" class="btn btn-ghost btn-sm min-h-11 min-w-11 px-1.5" aria-label="Protokollbaustein als Datei exportieren" title="Als Datei exportieren" :disabled="sharing" @click="exportDownload(b)">
               <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a2 2 0 002 2h12a2 2 0 002-2v-7" /><path d="M12 16V3" /><path d="M8 7l4-4 4 4" /></svg>
             </button>
-            <button type="button" class="btn btn-ghost btn-sm min-h-11 min-w-11 px-1.5" :class="shareOpenId === b.id ? 'btn-active' : ''" aria-label="Abschnitt teilen (Link und QR)" title="Teilen (Link & QR)" @click="openLinkShare(b)">
+            <button type="button" class="btn btn-ghost btn-sm min-h-11 min-w-11 px-1.5" :class="shareOpenId === b.id ? 'btn-active' : ''" aria-label="Protokollbaustein teilen (Link und QR)" title="Teilen (Link & QR)" @click="openLinkShare(b)">
               <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" /></svg>
             </button>
             <button type="button" class="btn btn-primary btn-sm min-h-11" @click="closeEdit">Fertig</button>
@@ -339,14 +342,14 @@ async function exportDownload(b: Container): Promise<void> {
       </template>
       </div>
       <p v-if="!blocks.length" class="px-1 py-1 text-sm text-base-content/75">
-        Noch keine gespeicherten Abschnitte. In <TabRef tab="vorlagen" /> unter den Eigenschaften eines Abschnitts „Für andere Vorlagen speichern“ wählen.
+        Noch keine Protokollbausteine. In <TabRef tab="vorlagen" /> unter den Eigenschaften eines Abschnitts „Als Protokollbaustein speichern“ wählen.
       </p>
     </div>
 
     <ConfirmDialog
       v-if="pendingDelete"
-      :title="`Abschnitt „${pendingTitle}“ löschen?`"
-      message="Der Abschnitt wird gelöscht. Bereits eingefügte Kopien bleiben unverändert. Das lässt sich nicht rückgängig machen."
+      :title="`Protokollbaustein „${pendingTitle}“ löschen?`"
+      message="Der Protokollbaustein wird gelöscht. Bereits eingefügte Kopien bleiben unverändert. Das lässt sich nicht rückgängig machen."
       confirm-label="Löschen"
       @confirm="confirmDelete"
       @cancel="pendingDelete = null"

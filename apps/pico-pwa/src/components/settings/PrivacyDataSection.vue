@@ -64,16 +64,16 @@ function diagVerdict(d: LibraryDiagnostics): DiagVerdict {
   // neutral grau, nicht alarmierend rot. Erst danach echte Fehler.
   if (!d.native) return { kind: 'info', msg: 'Web-Vorschau — keine lokale Datenbank (nur zur Entwicklung).' }
   if (d.error) return { kind: 'err', msg: `Lokale Datenbank nicht erreichbar: ${d.error}` }
-  if (!d.tableExists) return { kind: 'info', msg: 'Noch keine Vorlagen-Tabelle angelegt (frische Installation).' }
+  if (!d.tableExists) return { kind: 'info', msg: 'Noch keine Protokollvorlagen-Tabelle angelegt (frische Installation).' }
   const raw = d.rawRows ?? 0
   const readable = d.readableRows ?? 0
-  if (raw === 0) return { kind: 'info', msg: 'Keine Vorlagen in der Datenbank gespeichert (leer oder Neuinstallation).' }
-  if (readable === raw) return { kind: 'ok', msg: `${raw} ${raw === 1 ? 'Vorlage' : 'Vorlagen'} gespeichert und lesbar.` }
+  if (raw === 0) return { kind: 'info', msg: 'Keine Protokollvorlagen in der Datenbank gespeichert (leer oder Neuinstallation).' }
+  if (readable === raw) return { kind: 'ok', msg: `${raw} ${raw === 1 ? 'Protokollvorlage' : 'Protokollvorlagen'} gespeichert und lesbar.` }
   return {
     kind: 'warn',
     msg:
       `${raw} ${raw === 1 ? 'Eintrag ist' : 'Einträge sind'} gespeichert, davon ${readable} lesbar. ` +
-      `${raw - readable} vorhandene, aktuell nicht lesbare ${raw - readable === 1 ? 'Vorlage wird' : 'Vorlagen werden'} ` +
+      `${raw - readable} vorhandene, aktuell nicht lesbare ${raw - readable === 1 ? 'Protokollvorlage wird' : 'Protokollvorlagen werden'} ` +
       `NICHT gelöscht oder überschrieben. Bitte die App weder zurücksetzen noch deinstallieren und den Support kontaktieren.`,
   }
 }
@@ -99,7 +99,7 @@ async function runReset(): Promise<void> {
     await reworkDraft.remove() // laufender Einsatzentwurf (Preferences)
     await legacyDraft.discard() // Alt-Entwurf-Key aus Vor-Rework-Zeiten (Preferences)
     // Danach das neutrale Arbeitsmaterial (SQLite).
-    await protocols.resetLibrary() // Vorlagen (rework_protocols) -> eine leere Standard-Vorlage
+    await protocols.resetLibrary() // Protokollvorlagen (rework_protocols) -> eine leere Standard-Protokollvorlage
     await blockLib.resetLibrary() // Bausteine (rework_blocks)
     await storage.resetLibrary() // Mustertexte (library_snippets) + tote Alt-Tabellen
     await bausteine.reload()
@@ -125,7 +125,7 @@ async function runReset(): Promise<void> {
         <strong>„Einsatz löschen“</strong> im <TabRef tab="einsatz" /> sowie nach Ablauf der unten gewählten Zeit
         <strong>ohne Bearbeitung</strong> automatisch gelöscht.
       </li>
-      <li>Vorlagen, gespeicherte Abschnitte und Textbausteine sind <strong>neutrale Vorlagen</strong> — keine Patientendaten.</li>
+      <li>Protokollvorlagen, Protokollbausteine und Textvorlagen sind <strong>neutrale Vorlagen</strong> — keine Patientendaten.</li>
     </ul>
 
     <!-- Zeitfaktor: Sliding-Idle-Frist des Einsatz-Entwurfs -->
@@ -150,7 +150,7 @@ async function runReset(): Promise<void> {
     <!-- Bibliothek-Diagnose (read-only): zeigt, ob Vorlagen lokal liegen und lesbar sind (1.2.1-Vorfall). -->
     <div class="rounded-lg bg-base-200/60 p-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="text-sm font-medium">Vorlagen-Bibliothek — Status</span>
+        <span class="text-sm font-medium">Protokollvorlagen-Bibliothek — Status</span>
         <button
           class="btn btn-ghost btn-xs min-h-11"
           type="button"
@@ -179,10 +179,10 @@ async function runReset(): Promise<void> {
             Speicher: {{ diag.native ? diag.platform : 'web' }} ·
             Migrationsstand: {{ diag.migrationVersion ?? '–' }}
             <br />
-            Vorlagen: {{ diag.rawRows ?? '–' }} (lesbar {{ diag.readableRows ?? '–' }}) ·
-            Gespeicherte Abschnitte: {{ diag.blockRows ?? '–' }} ·
+            Protokollvorlagen: {{ diag.rawRows ?? '–' }} (lesbar {{ diag.readableRows ?? '–' }}) ·
+            Protokollbausteine: {{ diag.blockRows ?? '–' }} ·
             PZN: {{ diag.pznRows ?? '–' }} ·
-            Textbausteine: {{ diag.snippetRows ?? '–' }}
+            Textvorlagen: {{ diag.snippetRows ?? '–' }}
           </p>
         </template>
         <p v-else class="mt-1 text-xs text-base-content/75">Status wird ermittelt …</p>
@@ -193,7 +193,7 @@ async function runReset(): Promise<void> {
     <div class="rounded-lg border border-error/30 p-3">
       <p class="text-sm font-medium">App zurücksetzen</p>
       <p class="mt-1 text-xs text-base-content/75">
-        Setzt die App auf den Auslieferungszustand zurück: löscht alle Vorlagen, gespeicherten Abschnitte, Textbausteine,
+        Setzt die App auf den Auslieferungszustand zurück: löscht alle Protokollvorlagen, Protokollbausteine, Textvorlagen,
         Einstellungen und einen laufenden Einsatz. Gedacht für die Weitergabe oder Ausmusterung des Geräts.
       </p>
       <button
@@ -208,7 +208,7 @@ async function runReset(): Promise<void> {
 
       <div v-else role="alert" class="alert alert-error mt-2 flex-col items-start gap-2 text-sm">
         <span
-          >Wirklich <strong>alles lokal löschen</strong>? Vorlagen, gespeicherte Abschnitte, Textbausteine, Einstellungen und
+          >Wirklich <strong>alles lokal löschen</strong>? Protokollvorlagen, Protokollbausteine, Textvorlagen, Einstellungen und
           ein laufender Einsatz werden gelöscht. Das lässt sich nicht rückgängig machen.</span
         >
         <div class="flex gap-2">

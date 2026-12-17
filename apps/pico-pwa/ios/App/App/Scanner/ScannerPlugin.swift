@@ -15,6 +15,10 @@ import Capacitor
  * Kamerabild) tragen 'found' und 'cancelled' außerdem multiOn = letzte Schalterstellung. Ohne diese
  * Optionen bleibt die Rückgabe wie oben.
  *
+ * Zoom: Option rememberedZoom (gemerkter Zoom der Scan-Art als Vielfaches der Hauptlinse) setzt der Scanner sofort
+ * statt des Start-Zooms. 'found' und 'cancelled' tragen zoom (Zoom beim Schließen, gleiche Einheit; fehlt ohne
+ * laufende Kamera) und userZoomed (selbst gezoomt); die App merkt sich den Zoom nur bei userZoomed.
+ *
  * Datenschutz (harte Grenze): Kamerabilder bleiben im Arbeitsspeicher des ScanViewController und werden
  * nie gespeichert, geloggt oder übertragen. An die WebView geht nur der gelesene Inhalt. Weder dieses
  * Plugin noch der ViewController enthalten Netzwerkcode; ZXing-C++ ebenso nicht (geprüft).
@@ -64,12 +68,12 @@ public class ScannerPlugin: CAPPlugin, CAPBridgedPlugin {
             vc.modalPresentationStyle = .fullScreen
             // Genau einmal antworten; [weak vc] vermeidet den Zyklus vc -> onFinish -> vc.
             var answered = false
-            vc.onFinish = { [weak vc] outcome in
+            vc.onFinish = { [weak vc] outcome, zoom in
                 guard !answered else { return }
                 answered = true
                 vc?.onFinish = nil
                 vc?.dismiss(animated: true)
-                call.resolve(outcome.asDictionary())
+                call.resolve(outcome.asDictionary(zoom: zoom))
             }
             host.present(vc, animated: true)
         }
@@ -88,6 +92,9 @@ struct ScanOptions {
     let codeSizeMm: Double
     /// Verzögerter Start-Zoom in ms (0 = sofort): erst 1-fach, nach dieser Zeit ohne Treffer der Start-Zoom.
     let startZoomDelayMs: Int
+    /// Gemerkter Zoom dieser Scan-Art als Vielfaches der Hauptlinse, 0 = keiner. Mit Wert setzt der Scanner ihn sofort
+    /// und lässt Start-Zoom und verzögerten Start-Zoom weg.
+    let rememberedZoom: Double
     let title: String
     let hint: String
     let cancelLabel: String
@@ -119,6 +126,9 @@ struct ScanOptions {
         tryDownscale = (d["tryDownscale"] as? Bool) ?? true
         codeSizeMm = min(200, max(5, call.getDouble("codeSizeMm") ?? 40))
         startZoomDelayMs = min(10_000, max(0, call.getInt("startZoomDelayMs") ?? 0))
+        // Nur endliche Werte im groben Bereich (wie scanZoom.ts), sonst 0 = keiner.
+        let rz = call.getDouble("rememberedZoom") ?? 0
+        rememberedZoom = rz.isFinite && rz >= 0.2 && rz <= 100 ? rz : 0
         title = call.getString("title") ?? "Code scannen"
         hint = call.getString("hint") ?? "Code in den Rahmen halten"
         cancelLabel = call.getString("cancelLabel") ?? "Abbrechen"
@@ -173,6 +183,13 @@ struct ScanItem {
     let text: String
 }
 
+/// Zoom beim Schließen: Vielfaches der Hauptlinse (videoZoomFactor geteilt durch deren Umschaltpunkt) und ob der
+/// Nutzer selbst gezoomt hat. Nur dann merkt sich die App den Wert.
+struct ScanZoom {
+    let zoom: Double
+    let userZoomed: Bool
+}
+
 /// Ergebnis des Scanners, wie es an JS geht. Formatnamen wie in der Android-Brücke (zxing-cpp-Namen).
 enum ScanOutcome {
     case found(format: String, bytes: Data, text: String, diag: String)
@@ -183,7 +200,22 @@ enum ScanOutcome {
     case cancelledWithSwitch(diag: String, multiOn: Bool)
     case cameraError(diag: String)
 
-    func asDictionary() -> [String: Any] {
+    /// Antwort an JS; Treffer und Abbruch tragen zusätzlich den Zoom (zoom, userZoomed), wenn die Kamera lief.
+    func asDictionary(zoom: ScanZoom? = nil) -> [String: Any] {
+        var out = baseDictionary()
+        switch self {
+        case .found, .foundMany, .cancelled, .cancelledWithSwitch:
+            if let z = zoom {
+                out["zoom"] = z.zoom
+                out["userZoomed"] = z.userZoomed
+            }
+        case .cameraError:
+            break
+        }
+        return out
+    }
+
+    private func baseDictionary() -> [String: Any] {
         switch self {
         case let .found(format, bytes, text, diag):
             return ["status": "found", "format": format, "bytesBase64": bytes.base64EncodedString(), "text": text, "diag": diag]

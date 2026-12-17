@@ -15,7 +15,7 @@ test('Von außen geöffnet: keine eigene Rückfrage vor dem Abruf, LibraryBar ru
   assert.match(templateIo, /defineExpose\(\{[^}]*acceptIncoming/)
 })
 
-test('Von außen geöffnet: auch ein einzelner Abschnitt oder Textbaustein geht erst über „übernehmen“', () => {
+test('Von außen geöffnet: auch ein einzelner Protokollbaustein oder eine einzelne Textvorlage geht erst über „übernehmen“', () => {
   const run = templateIo.slice(templateIo.indexOf('async function runLoad'), templateIo.indexOf('function onFile'))
   const incoming = run.indexOf('if (incoming)')
   assert.ok(incoming > 0 && incoming < run.indexOf('routeDetected(r)'), 'incoming muss vor dem direkten Ablegen abzweigen')
@@ -35,11 +35,12 @@ test('„1× lesen“ gilt erst beim Übernehmen als geöffnet: Übernehmen verb
   // Vor einem neuen Abruf wird der frühere abgewartet freigegeben (sonst meldet der Dienst „anderes Gerät“).
   assert.match(templateIo, /await releaseLink\(link\)\s*link = await openTransfer\(/)
   // Ohne Reservierung (älterer Dienst hat schon verbraucht) bleibt der Inhalt zum späteren „Laden“ sichtbar; das Feld
-  // wird nur angefasst, wenn dort noch der Inhalt dieses Links steht.
+  // wird nur angefasst, wenn dort noch der Inhalt dieses Links steht. Beide Abschnitte bleiben dann sichtbar, auch
+  // Empfangen mit „QR-Code scannen“ (Maintainer 2026-12-09: der QR-Knopf verschwand nach „Abbrechen“).
   const rel = templateIo.slice(templateIo.indexOf('async function releaseLink'), templateIo.indexOf('async function receiveViaLink'))
   assert.match(rel, /const released = l\.reserved && \(await l\.release\(\)\)/)
   assert.match(rel, /if \(importText\.value !== l\.text\) return/)
-  assert.match(rel, /if \(focus\.value === 'link'\) focus\.value = 'file'/)
+  assert.match(rel, /if \(focus\.value === 'link'\) focus\.value = 'all'/)
   assert.match(choice, /p\?\.onCancel\?\.\(\)/)
   // Ein ersetzter wartender Import gilt als abgebrochen; nicht Gespeichertes verbraucht den Link nicht.
   assert.match(readFileSync(new URL('../composables/useImportChoice.ts', import.meta.url), 'utf8'), /prev\?\.onCancel\?\.\(\)/)

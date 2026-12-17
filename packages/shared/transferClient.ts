@@ -150,7 +150,7 @@ export async function shareTransfer(
   } catch {
     throw new TransferError('Der Transfer-Dienst ist nicht erreichbar.')
   }
-  if (res.status === 413) throw new TransferError('Die Vorlage ist zu groß für den Transfer.')
+  if (res.status === 413) throw new TransferError('Die Protokollvorlage ist zu groß für den Transfer.')
   if (!res.ok) throw new TransferError('Der Transfer konnte nicht angelegt werden.')
   let meta: { id: string; code: string; deleteToken: string; expiresAt: number }
   try {

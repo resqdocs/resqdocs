@@ -2,10 +2,12 @@
 // Body-Render (Klartext der Daten, OHNE Titel) + hasData. Die Einsatz-Komponente (Vue) liegt getrennt
 // (EinsatzFunction.vue), damit der pure Kern (render.ts/deviations.ts) testbar bleibt. Erweiterbar:
 // eine neue Funktion = ein neuer FunctionKind + ein Eintrag hier (Kern bleibt unberuehrt).
-import type { FunctionKind, FunctionNode, FieldFill, MedikamenteRow, ArztRow, PackYearsRow, NEWS2Row, LAMSRow, FAST4DRow, ZOPSRow, SgarbossaRow, EGSYSRow, BMIRow, FunctionRow, FunctionConfig } from '../model.ts'
+import type { FunctionKind, FunctionNode, FieldFill, MedikamenteRow, ArztRow, PackYearsRow, NEWS2Row, LAMSRow, FAST4DRow, ZOPSRow, SgarbossaRow, EGSYSRow, BMIRow, PERRLARow, FunctionRow, FunctionConfig } from '../model.ts'
 import { DEFAULT_HEADING } from '../model.ts'
 import { packYears, packYearsShort, bmi, news2, lams, fast4d, zops, sgarbossa, egsys, EGSYS_DEFAULT_TEXT } from '../tools/scores.mjs'
 import { fast4dComplete, fast4dInput, type Fast4dCompleteRow } from '../tools/fast4dDefs.mjs'
+import { perrla, perrlaComplete } from '../tools/perrlaDefs.mjs'
+import { mitZusatz, zusatzNachDemPlan, zusatzZeile } from './medZusatz.ts'
 
 /** Inline-Default fuer FUNKTIONS-Zeilen: Semikolon statt DEFAULT_SEPARATOR ", " - das Komma ist
  *  seit dem Zeilenformat "Name Staerke, Schema" die Grenze INNERHALB einer Zeile; als
@@ -34,6 +36,11 @@ export interface FunctionDef {
   /** Klartext der Funktions-Daten (OHNE Titel/Heading - das macht renderFunction). Leer -> entfaellt.
    *  config steuert Zeilen-Layout (untereinander/hintereinander, Trenner, Praefix/Suffix). */
   renderBody(fill: FieldFill | undefined, config?: FunctionConfig): string
+  /** Optional: Eine Zeile, die zur Funktion gehoert, aber nie in einen Satz: der Zusatz des Medikationsplans.
+   *  renderBody liefert sie mit (eigene Zeile vor/nach dem Plan); der Protokolltext (render.ts) setzt sie
+   *  stattdessen vor bzw. nach die GANZE Ausgabe der Funktion, bei einer Luecke vor bzw. nach den ganzen
+   *  Lueckentext, und `body` steht allein an der Stelle der Funktion. '' = keine Zeile. */
+  renderParts?(fill: FieldFill | undefined, config?: FunctionConfig): { body: string; line: string; after: boolean }
   /** Hat die Funktion erfasste Daten? (Abweichungs-Zaehlung, Ausgabe-Filter.) */
   hasData(fill: FieldFill | undefined): boolean
   /** Einzeilige Funktion? Scores (Pack-Years/NEWS2) geben GENAU EINE Zeile aus -> inline-faehig wie ein
@@ -150,7 +157,7 @@ export function formatArzt(r: ArztRow): string {
  *  (die auf den Namen filtern): eine namenlose Zeile mit Dosierung ist in der AUSGABE unsichtbar,
  *  in UI/Entwurf aber vorhandene Nutzerarbeit. */
 export function medikamentRowHasData(r: MedikamenteRow): boolean {
-  return !!(r.name.trim() || r.staerke?.trim() || r.dosierung?.trim() || r.kommentar?.trim() || r.pzn?.trim())
+  return !!(r.name.trim() || r.staerke?.trim() || r.dosierung?.trim() || r.kommentar?.trim() || r.pzn?.trim() || r.blutverduennung || r.diabetes)
 }
 
 /** Staerke-Vorschlag aus der Bibliothek nur uebernehmen, wenn der Name sie nicht schon traegt
@@ -165,21 +172,35 @@ export function arztRowHasData(r: ArztRow): boolean {
   return !!(r.name.trim() || r.rolle || r.ort?.trim() || r.telefon?.trim() || r.arztnummer?.trim() || r.patientenverfuegung || r.vollmacht)
 }
 
+/** Plan und Zusatz-Zeile getrennt. „Zusatz“ (Bezeichnung frei) ist eine eigene Zeile vor oder nach dem Plan
+ *  (unabhaengig vom Zeilen-Format, ohne Praefix/Suffix). Nur bei eingeschalteter Angabe und wenn etwas zutrifft
+ *  (nicht erhoben = weglassen). */
+function medikamentenplanParts(fill: FieldFill | undefined, config?: FunctionConfig): { body: string; line: string; after: boolean } {
+  const rows = rowsOf(fill) as MedikamenteRow[]
+  const body = layoutRows(rows.filter((r) => r.name?.trim()).map(formatMedikament), config)
+  const line = body ? zusatzZeile(rows, fill?.state === 'function' ? fill.diabetesTyp : undefined, config) : ''
+  return { body, line, after: zusatzNachDemPlan(config) }
+}
+
 const medikamentenplan: FunctionDef = {
   label: 'Medikationsplan',
   // Editor-Vorschau: 3 Muster-Medikamente (KEINE echten Praeparate/Dosierungen) - zeigen das Zeilenformat
-  // „Name Staerke, Schema (Hinweis)" inkl. der Variante ohne Staerke.
+  // „Name Staerke, Schema (Hinweis)" inkl. der Variante ohne Staerke. Die Zusatz-Markierungen wirken nur, wenn
+  // die Vorlage die Angaben einschaltet (dann zeigt die Vorschau die Zeile „Zusatz“). „Typ offen“ ist gewählt, damit
+  // die Vorschau den Diabetes-Teil zeigt (ohne Insulin steht er erst nach der Wahl im Einsatz im Protokoll).
   sampleFill: () => ({
     state: 'function',
+    diabetesTyp: 'offen',
     rows: [
-      { name: 'Beispiel-Wirkstoff A', staerke: '500 mg', dosierung: '1-0-1' },
-      { name: 'Beispiel-Wirkstoff B', staerke: '10 mg', dosierung: '1-0-0', kommentar: 'nüchtern' },
+      { name: 'Beispiel-Wirkstoff A', staerke: '500 mg', dosierung: '1-0-1', diabetes: 'antidiabetikum' },
+      { name: 'Beispiel-Wirkstoff B', staerke: '10 mg', dosierung: '1-0-0', kommentar: 'nüchtern', blutverduennung: 'noak' },
       { name: 'Beispiel-Tropfen', dosierung: 'bei Bedarf' },
     ],
   }),
+  renderParts: medikamentenplanParts,
   renderBody(fill, config) {
-    const texts = (rowsOf(fill) as MedikamenteRow[]).filter((r) => r.name?.trim()).map(formatMedikament)
-    return layoutRows(texts, config)
+    const { body, line } = medikamentenplanParts(fill, config)
+    return mitZusatz(body, line, config)
   },
   hasData(fill) {
     return (rowsOf(fill) as MedikamenteRow[]).some((r) => r.name?.trim())
@@ -516,6 +537,39 @@ const bmiFn: FunctionDef = {
   },
 }
 
+/** PERRLA (Pupillen-Befund): Weite, gleich weit, rund, Lichtreaktion, Akkommodation (vorbelegt „nicht geprüft").
+ *  Einfache Antworten statt Millimeter (Maintainer 2026-12-07); „auffällig" ab EINEM auffälligen Punkt, wie FAST4D,
+ *  ohne Score. Ausgabe vollständig, z. B. „unauffällig: Pupillen mittelweit, isokor, rund, prompt lichtreagibel.
+ *  Akkommodation nicht geprüft." Merkmale, Werte und Text: tools/perrlaDefs.mjs, Quellen docs/medical-sources.md. */
+const perrlaFn: FunctionDef = {
+  label: 'PERRLA',
+  lineEnd: { standard: '.', label: 'Zeilenende' },
+  singleLine: true,
+  createDefaults: inlineTitleDefaults,
+  // Editor-Vorschau: ein auffälliger Befund mit Seite.
+  sampleFill: () => ({
+    state: 'function',
+    rows: [{ perrlaWeite: 'weit', perrlaGleich: 'nein', perrlaGleichSeite: 're', perrlaRund: 'ja', perrlaLicht: 'keine', perrlaLichtSeite: 're', perrlaAkko: 'ng' }],
+  }),
+  renderBody(fill, config) {
+    const r = scoreRow<PERRLARow>(fill)
+    if (!perrlaComplete(r)) return ''
+    return applyLineEnd(perrla(r).body, '.', config)
+  },
+  hasData(fill) {
+    return perrlaComplete(scoreRow<PERRLARow>(fill))
+  },
+  // Ampel wie FAST4D: ein Punkt auffällig -> gelb; alles erhoben und unauffällig -> grün; nichts auffällig, aber
+  // etwas nicht prüfbar -> keine Farbe. Kein Rot. Nur App, nicht der Text.
+  accent(fill) {
+    const r = scoreRow<PERRLARow>(fill)
+    if (!perrlaComplete(r)) return undefined
+    const { positive, notTestable } = perrla(r)
+    if (positive) return 'warning'
+    return notTestable.length === 0 ? 'success' : undefined
+  },
+}
+
 export const FUNCTION_REGISTRY: Record<FunctionKind, FunctionDef> = {
   medikamentenplan,
   aerzte,
@@ -527,6 +581,7 @@ export const FUNCTION_REGISTRY: Record<FunctionKind, FunctionDef> = {
   sgarbossa: sgarbossaFn,
   egsys: egsysFn,
   bmi: bmiFn,
+  perrla: perrlaFn,
 }
 
 /** Alle Funktionsarten in Anzeige-Reihenfolge - EINE Quelle für das ＋-Menü der App und den Katalog des

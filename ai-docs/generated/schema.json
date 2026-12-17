@@ -148,6 +148,11 @@
         "match": {
           "type": "string",
           "const": "any"
+        },
+        "whenShown": {
+          "type": "string",
+          "const": "excluded",
+          "description": "„Wenn die Bedingung zutrifft“ (ab App-Version 3.0.0, Maintainer 2026-12-14): ohne Angabe wird das Element beim Zutreffen erhoben (✓). Mit 'excluded' erscheint es, bleibt aber „nicht erhoben“ (−), bis man es antippt: für Elemente, die dann relevant werden KÖNNEN, nicht müssen (z. B. Perfusoren beim Sekundärtransport). Ältere App-Versionen ignorieren die Angabe und erheben das Element beim Zutreffen wie bisher."
         }
       },
       "required": [
@@ -167,6 +172,17 @@
           "items": {
             "type": "string"
           }
+        },
+        "custom": {
+          "type": "boolean",
+          "const": true
+        },
+        "notOptions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Verneinung „ist nicht“ (ab App-Version 3.0.0): Steht `notOptions` (als Liste) an der Bedingung, trifft sie zu, wenn im Feld etwas gewaehlt ist, aber KEINE dieser Antworten (und mit `custom` auch kein eigener Text). `options` enthaelt dann nur den Platzhalter „(braucht neuere ResQDocs-App)“ (LEGACY_GUARD_OPTION, setzt die App selbst): Aeltere App-Versionen werten nur `options` aus, der Platzhalter ist nie gewaehlt, die Bedingung trifft dort also nie zu, auch in einer Regel mit weiteren Bedingungen; das Element bleibt aus, bis man es von Hand einschaltet. Echte Optionen neben `notOptions` machen die Bedingung ungueltig. Ein nicht erhobenes oder noch unbeantwortetes Quellfeld loest auch „ist nicht“ nicht aus. Gibt es keine der genannten Antworten mehr im Feld (entfernt), trifft sie nie zu, wie eine Bedingung, die nur entfernte Optionen nennt."
         }
       },
       "required": [
@@ -174,7 +190,7 @@
         "options"
       ],
       "additionalProperties": false,
-      "description": "Eine Bedingung: im Auswahlfeld `fieldId` ist eine der `options` gewaehlt."
+      "description": "Eine Bedingung: im Auswahlfeld `fieldId` ist eine der `options` gewaehlt. `custom`: trifft auch zu, wenn dort ein eigener Text („individuell“) steht - auch einer, der aus einer Option weitergeschrieben wurde. ADDITIV: aeltere App-Versionen pruefen nur `options`; eine Bedingung allein mit `custom` ist dort ungueltig und wird uebergangen (das Element bleibt dank `defaultExcluded` aus, bis man es von Hand einschaltet)."
     },
     "Cloze": {
       "type": "object",
@@ -305,9 +321,21 @@
           "type": "string",
           "description": "Bei multiple: Trenner zwischen den gewaehlten Werten in der Ausgabe, z. B. \", \" oder \"; \". Fehlt er, gilt die deutsche Aufzaehlung („a, b und c\"). Leerzeichen zaehlen mit; Zeilenumbrueche entfallen. ADDITIV: aeltere App-Versionen ignorieren die Eigenschaft und geben die Aufzaehlung aus."
         },
+        "selectionOrder": {
+          "type": "string",
+          "const": "clicked",
+          "description": "Bei multiple: Reihenfolge der gewaehlten Werte. 'clicked' = wie angeklickt (zuerst Angetipptes steht vorn; eine vorausgewaehlte Standard-Option gilt als zuerst gewaehlt, abgewaehlt und wieder angetippt kommt sie ans Ende). Fehlt die Eigenschaft, gilt wie bisher die Reihenfolge der Optionsliste. ADDITIV (ab App 3.0.0): aeltere App-Versionen ordnen nach der Liste; gespeicherte Werte und Ausgabeformat bleiben gleich."
+        },
+        "pinnedOptions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Bei multiple: Optionen (exakte Strings aus options), die „immer vorn“ stehen - gewaehlt stehen sie in der Ausgabe zuerst, untereinander in der Reihenfolge der Optionsliste; danach die uebrigen (Liste bzw. wie angeklickt). ADDITIV (ab App 3.0.0): aeltere App-Versionen ordnen wie ohne die Eigenschaft."
+        },
         "defaultEmpty": {
           "type": "boolean",
-          "description": "Bei multiple: „startet ohne Auswahl\" - KEINE Option ist vorausgewaehlt (z. B. Einsatzcodes, wo eine Vorauswahl einen falschen Code dokumentieren wuerde). Ohne die Eigenschaft gilt wie bisher die Standard-Option (default, sonst die oberste). Eine leere Auswahl ist dann der Ausgangszustand (✓, nichts in der Ausgabe; ein Pflichtfeld bleibt „noch offen\"), nicht „nicht erhoben\". Nur mit multiple wirksam."
+          "description": "Bei einer Auswahl: „startet ohne Auswahl\" - KEINE Option ist vorausgewaehlt (z. B. Einsatzcodes, wo eine Vorauswahl einen falschen Code dokumentieren wuerde). Ohne die Eigenschaft gilt wie bisher die Standard-Option (default, sonst die oberste). Eine leere Auswahl ist dann der Ausgangszustand (✓, nichts in der Ausgabe; ein Pflichtfeld bleibt „noch offen\"), nicht „nicht erhoben\". Nur mit options wirksam. Mehrfachauswahl ab App 1.6.0, Einzelauswahl ab 3.0.0 (aeltere Apps waehlen dort die oberste Option vor)."
         },
         "multiline": {
           "type": "boolean",
@@ -350,6 +378,17 @@
           "items": {
             "type": "string"
           }
+        },
+        "custom": {
+          "type": "boolean",
+          "const": true
+        },
+        "notOptions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Verneinung „ist nicht“ (ab App-Version 3.0.0): Steht `notOptions` (als Liste) an der Bedingung, trifft sie zu, wenn im Feld etwas gewaehlt ist, aber KEINE dieser Antworten (und mit `custom` auch kein eigener Text). `options` enthaelt dann nur den Platzhalter „(braucht neuere ResQDocs-App)“ (LEGACY_GUARD_OPTION, setzt die App selbst): Aeltere App-Versionen werten nur `options` aus, der Platzhalter ist nie gewaehlt, die Bedingung trifft dort also nie zu, auch in einer Regel mit weiteren Bedingungen; das Element bleibt aus, bis man es von Hand einschaltet. Echte Optionen neben `notOptions` machen die Bedingung ungueltig. Ein nicht erhobenes oder noch unbeantwortetes Quellfeld loest auch „ist nicht“ nicht aus. Gibt es keine der genannten Antworten mehr im Feld (entfernt), trifft sie nie zu, wie eine Bedingung, die nur entfernte Optionen nennt."
         },
         "value": {
           "type": "string"
@@ -443,7 +482,8 @@
         "zops",
         "sgarbossa",
         "egsys",
-        "bmi"
+        "bmi",
+        "perrla"
       ],
       "description": "Funktions-Knoten: ein BLATT mit eigener Einsatz-UI + eigenem Wert (erste Funktion: Medikamentenplan). functionKind = innerer Diskriminator (waechst), aufgeloest ueber die Funktions-Registry. Immer Block."
     },
@@ -477,6 +517,26 @@
         "lineEnd": {
           "type": "string",
           "description": "Zeichen am Ende der Ergebniszeile (alle einzeiligen Funktionen, Registry `lineEnd`). Fehlt -> Standard der Funktion (je nach Funktion '.' oder nichts); leer ('') -> nichts am Ende."
+        },
+        "zusatzDiabetes": {
+          "type": "boolean",
+          "description": "Nur Medikationsplan: Zeile „Zusatz“ vor dem Plan nennt Diabetes (Typ, insulinpflichtig), wenn ein als Diabetes-Mittel markiertes Präparat im Plan steht (functions/medZusatz.ts). Fehlt/false -> aus."
+        },
+        "zusatzBlutverduennung": {
+          "type": "boolean",
+          "description": "Nur Medikationsplan: Zeile „Zusatz“ vor dem Plan nennt die Blutverdünnung (NOAK, Vitamin-K-Antagonist, Thrombozytenhemmer mit Wirkstoff). Fehlt/false -> aus."
+        },
+        "zusatzLabel": {
+          "type": "string",
+          "description": "Nur Medikationsplan: Bezeichnung der Zusatz-Zeile („CAVE“ -> „CAVE: Diabetes …“). Fehlt/leer -> „Zusatz“."
+        },
+        "zusatzPosition": {
+          "type": "string",
+          "enum": [
+            "before",
+            "after"
+          ],
+          "description": "Nur Medikationsplan: Stelle der Zusatz-Zeile, eigene Zeile vor oder nach dem Plan. Fehlt -> 'before'."
         }
       },
       "additionalProperties": false,

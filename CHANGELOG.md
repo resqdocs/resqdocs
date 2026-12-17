@@ -4,6 +4,56 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
+## [3.0.0] - 2026-12-17
+
+### Added
+
+- Bluetooth connection to the bridge as an alternative to Wi-Fi: the phone stays on its own network and keeps its internet connection (needs bridge firmware 0.6.0; on Android version 12 or later)
+- Pairing phone and bridge with the bridge's button: once a phone is paired, the bridge only accepts jobs from paired phones, over Wi-Fi and Bluetooth; an own bridge stays paired for 365 days, a guest pairing for one shift lasts 14 hours
+- My bridges: manage several own bridges and guest pairings, see the guests of an own bridge, hand a bridge over or remove it from this phone only; holding the bridge button for 10 seconds clears all pairings on the bridge
+- Guided bridge setup after the update: connect over Wi-Fi, update the firmware to 0.6.0, pair, choose the connection method
+- Bridge firmware 0.6.0 with Bluetooth and pairing, bundled with the app and installed over Wi-Fi; pairings and the stored button text are kept during the update
+- PZN library: entries can be marked for anticoagulation (DOAC, vitamin K antagonist, heparin, antiplatelet drug) and diabetes (insulin, other antidiabetic drug)
+- Medication plan add-on: an optional line for diabetes and anticoagulation in the protocol text and labels below the medication list, based on the PZN library
+- Text templates with gaps (free text or choice), asked one after another when the template is inserted; inserted into a protocol template, a text template with gaps becomes a cloze section with required fields
+- Single-choice fields can start without a preselected option
+- Multi-choice fields can keep the order in which the options were tapped; options can be pinned to the front
+- Cloze sections: "Own text" turns the cloze into an editable text field and back, keeping both
+- PERRLA function for the pupil findings
+- Conditions can check for a custom text and can be negated ("is not"); a dependent element can appear as "not collected" until it is tapped
+- Sections can continue on the previous line ("Continuous"), like fields and functions
+- Report a problem: an encrypted bug report sent only on request, with a full preview of its content; an optional local error log with a retention of 1 to 30 days
+- Third-party licenses of the app and the bridge firmware in the settings, with links to the source code
+- Android 11 and later: the bridge Wi-Fi can be saved in the phone so that the phone connects to the bridge by itself
+
+### Changed
+
+- Three tabs (Incident, Templates, Settings): text templates, protocol templates and protocol blocks are listed in the Templates tab, each group with a count and collapsible, with one shared "Receive" for all three
+- New names: text snippets are now text templates, saved sections are protocol blocks and templates are protocol templates; stored content and shared links stay valid
+- The scanner remembers the zoom set by the user, separately for package, medication plan and QR code
+- Renaming the bridge closes the window and reconnects under the new name; removing a bridge from this phone always works, and a removed bridge is no longer shown
+- Settings reorganised; the bridge page shows connection method, my bridges, this bridge and target device settings
+- One connect window for Wi-Fi and Bluetooth that offers to send right after connecting
+- PZN library redesigned as a regular settings page with search, filters and step-by-step completion of missing strengths
+- Incident view: every section is a card with a grey header band; "Delete incident" is also available at the top
+- Sharing: the dialog starts with the selected protocol template; more items are added with "Share more"
+- Backup and cloud sync only read the libraries when something has changed, which saves battery and memory with a large PZN library
+- Wi-Fi bridge checks only run in the incident and settings views, with a growing interval while the bridge is away
+- Small phones: nothing extends beyond the screen; the status buttons next to the fields are easier to hit
+- Android: if the app's view is terminated (for example on low memory), the app restarts and the running incident is restored
+- Dependency updates (Vite 8.4.2, Vue 3.5.47, @vitejs/plugin-vue 6.1.1, vue-tsc 3.4.1, Capacitor CLI 8.7.1); new for Bluetooth: @capacitor-community/bluetooth-le 8.4.0
+
+### Fixed
+
+- Backup with a large PZN library could run out of memory on Android and close the app; the library is now read in parts
+- Android with an older system WebView: vibration failed on every tap
+- Error log: events during app start are no longer lost
+- Protocol templates from 2.x: "Starts without selection" on a single-choice field had no effect before 3.0.0; it is removed once during the upgrade so that saved templates keep starting as before
+- Connecting over Wi-Fi: if the known bridge cannot be reached, the button now searches for any bridge nearby
+- Sharing: the dialog no longer shows the link of the previously shared protocol template
+- Scanning: a second scan shortly after the first opens the camera reliably again
+- Cloze sections: the "Continuous" switch had no effect on elements directly below the sentence
+
 ## [2.5.0] - 2026-12-03
 
 ### Added

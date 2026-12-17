@@ -1,4 +1,4 @@
-// Gewählte gespeicherte Abschnitte und Textbausteine aus einer Sammlung übernehmen - dieselben Regeln wie bei
+// Gewählte Protokollbausteine und Textvorlagen aus einer Sammlung übernehmen - dieselben Regeln wie bei
 // Vorlagen (library.importWithChoices), damit sich der Import überall gleich verhält:
 //  - Name = eingegebener Name, sonst eigener Titel.
 //  - Gibt es den Namen schon (getrimmt, ohne Groß/klein) und ist „Überschreiben“ gewählt, wird der VOR diesem

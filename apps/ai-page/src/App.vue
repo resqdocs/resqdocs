@@ -61,14 +61,14 @@ watch(lang, loadPrompt)
 
 const TEXT = {
   de: {
-    heading: 'Vorlagen mit deinem KI-Assistenten',
-    sub: 'Kopiere den Prompt in deinen eigenen KI-Assistenten (ChatGPT, Claude, Gemini). Er lädt die Anleitung, stellt dir ein paar Fragen und gibt dir ein fertiges Vorlagen-JSON für die ResQDocs-App. ResQDocs hostet keine KI — deine Daten bleiben bei dir.',
-    privacy: 'Nur Struktur, keine Patientendaten: die KI baut die leere Vorlage, nie einen Fall.',
+    heading: 'Protokollvorlagen mit deinem KI-Assistenten',
+    sub: 'Kopiere den Prompt in deinen eigenen KI-Assistenten (ChatGPT, Claude, Gemini). Er lädt die Anleitung, stellt dir ein paar Fragen und gibt dir das fertige JSON einer Protokollvorlage für die ResQDocs-App. ResQDocs hostet keine KI und bekommt davon nichts mit; was du eingibst, verarbeitet der Anbieter deiner KI.',
+    privacy: 'Nur Struktur, keine Patientendaten: die KI baut die leere Protokollvorlage, nie einen Fall.',
     steps: [
       { n: '1', t: 'Prompt kopieren', d: 'Ein Klick.' },
       { n: '2', t: 'In deinen KI-Assistenten einfügen', d: 'ChatGPT, Claude, Gemini — egal welches.' },
       { n: '3', t: 'Fragen beantworten', d: 'Er führt dich durch Titel, Abschnitte, Felder und zeigt eine Vorschau.' },
-      { n: '4', t: 'In der App importieren', d: 'ResQDocs-App: Vorlagen → „Aus Datei importieren…“.' },
+      { n: '4', t: 'In der App importieren', d: 'ResQDocs-App: Vorlagen → Protokollvorlagen → „Aus Datei importieren…“.' },
     ],
     fbTitle: 'Dein KI-Assistent kann die Anleitung nicht laden?',
     fbText: 'Bei Gemini ist das der Normalfall („Ich kann den Link nicht öffnen"); ChatGPT/Claude brauchen teils die aktivierte Websuche. Die KI sagt dir dann selbst Bescheid — dann hier die Anleitung kopieren und als Nachricht einfügen ODER herunterladen und als Datei anhängen:',
@@ -79,21 +79,22 @@ const TEXT = {
     powerTitle: 'Für Vielnutzer',
     powerText: 'Lege den Prompt einmal als System-Anweisung in einem ChatGPT-Custom-GPT, Claude-Project oder Gemini-Gem an — dann brauchst du ihn nicht jedes Mal zu kopieren.',
     importTitle: 'Ergebnis in die App importieren',
-    importText: 'Öffne die ResQDocs-App: Tab „Vorlagen" → „Aus Datei importieren…" (unter der Liste) → .json-Datei wählen. Oder die Dateiauswahl abbrechen, das JSON unter „Oder Text einfügen" einfügen → „Weiter". Passt die Format-Version nicht zu deiner App-Version, sagt dir der Import klar Bescheid.',
+    importText: 'Öffne die ResQDocs-App: Tab „Vorlagen" → Gruppe „Protokollvorlagen" → „Aus Datei importieren…" (unter der Liste) → .json-Datei wählen. Oder die Dateiauswahl abbrechen, das JSON unter „Oder Text einfügen" einfügen → „Weiter". Passt die Format-Version nicht zu deiner App-Version, sagt dir der Import klar Bescheid.',
     openEditor: 'ResQDocs-App laden',
     footer: 'Open Source · keine KI gehostet · keine Patientendaten',
     imprint: 'Impressum',
     privacyPolicy: 'Datenschutz',
+    openSource: 'Open Source',
   },
   en: {
     heading: 'Protocol templates with your LLM',
-    sub: 'Copy the prompt into your own LLM (ChatGPT, Claude, Gemini). It loads the docs, asks you a few questions and gives you a finished protocol JSON for the ResQDocs app. ResQDocs hosts no AI — your data stays with you.',
+    sub: 'Copy the prompt into your own LLM (ChatGPT, Claude, Gemini). It loads the docs, asks you a few questions and gives you a finished protocol JSON for the ResQDocs app. ResQDocs hosts no AI and sees none of it; what you enter is processed by your AI provider.',
     privacy: 'Structure only, no patient data: the AI builds the empty template, never a case.',
     steps: [
       { n: '1', t: 'Copy the prompt', d: 'One click.' },
       { n: '2', t: 'Paste into your LLM', d: 'ChatGPT, Claude, Gemini — any of them.' },
       { n: '3', t: 'Answer the questions', d: 'The model guides you through title, sections, fields and shows a preview.' },
-      { n: '4', t: 'Import in the app', d: 'ResQDocs app: Vorlagen → "Aus Datei importieren…".' },
+      { n: '4', t: 'Import in the app', d: 'ResQDocs app: Vorlagen → Protokollvorlagen → "Aus Datei importieren…".' },
     ],
     fbTitle: 'Your LLM cannot load the docs?',
     fbText: 'With Gemini this is the normal case ("I cannot open the link"); ChatGPT/Claude may need web search enabled. The AI will tell you itself — then copy the docs here and paste them as a message OR download them and attach as a file:',
@@ -104,11 +105,12 @@ const TEXT = {
     powerTitle: 'For power users',
     powerText: 'Set the prompt up once as a system instruction in a ChatGPT custom GPT, Claude project or Gemini gem — then you do not need to copy it every time.',
     importTitle: 'Import the result into the app',
-    importText: 'Open the ResQDocs app: tab "Vorlagen" → "Aus Datei importieren…" (below the list) → pick the .json file. Or cancel the file picker, paste the JSON under "Oder Text einfügen" → "Weiter". If the format version does not match your app version, the import tells you clearly.',
+    importText: 'Open the ResQDocs app: tab "Vorlagen" → group "Protokollvorlagen" → "Aus Datei importieren…" (below the list) → pick the .json file. Or cancel the file picker, paste the JSON under "Oder Text einfügen" → "Weiter". If the format version does not match your app version, the import tells you clearly.',
     openEditor: 'Get the ResQDocs app',
     footer: 'Open source · no AI hosted · no patient data',
     imprint: 'Imprint',
     privacyPolicy: 'Privacy policy',
+    openSource: 'Open source',
   },
 } as const
 const t = computed(() => TEXT[lang.value])
@@ -187,6 +189,8 @@ const badge = computed(() =>
         <a href="https://resqdocs.app/impressum/" target="_blank" rel="noopener" class="hover:underline">{{ t.imprint }}</a>
         ·
         <a href="https://resqdocs.app/datenschutz/" target="_blank" rel="noopener" class="hover:underline">{{ t.privacyPolicy }}</a>
+        ·
+        <a href="https://resqdocs.app/lizenz/drittanbieter/" target="_blank" rel="noopener" class="hover:underline">{{ t.openSource }}</a>
       </footer>
     </main>
   </div>

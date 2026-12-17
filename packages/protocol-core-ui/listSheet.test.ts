@@ -33,7 +33,12 @@ test('Fenster: Vollbild am Handy, „Fertig“ oben, Eingaben gelten sofort', ()
 for (const f of LISTEN) {
   test(`${f}: Ergebnis-Zeile zeigt die Einträge wie im Protokolltext, ein Tipp öffnet das Fenster`, () => {
     const s = read(f)
-    assert.match(s, /const ergebnis = computed\(\(\) => FUNCTION_REGISTRY\[props\.node\.functionKind\]\?\.renderBody\(caseValues\.get\(props\.node\.id\), props\.node\.config\) \?\? ''\)/)
+    // Medikationsplan: die Zusatz-Zeile steht nur im Protokolltext, in der Übersicht darunter als Labels (Maintainer
+    // 2026-12-08); sonst dieselben Einträge wie im Protokolltext.
+    const config = f.includes('Medplan')
+      ? String.raw`\{ \.\.\.props\.node\.config, zusatzDiabetes: false, zusatzBlutverduennung: false \}`
+      : String.raw`props\.node\.config`
+    assert.match(s, new RegExp(String.raw`const ergebnis = computed\(\(\) => FUNCTION_REGISTRY\[props\.node\.functionKind\]\?\.renderBody\(caseValues\.get\(props\.node\.id\), ${config}\) \?\? ''\)`))
     const zeile = s.slice(s.indexOf('data-list-open') - 600, s.indexOf('<ListSheet '))
     assert.match(zeile, /ref="opener"[\s\S]*aria-haspopup="dialog"\s+data-list-open\s+@click="openSheet"/)
     assert.match(zeile, /min-h-11 w-full/, 'Trefferfläche mindestens 44 px')
@@ -164,8 +169,9 @@ test('leere Liste: Knöpfe untereinander direkt unter der Zeile, nicht erst im F
     assert.match(tpl, /data-list-empty-add @click="startAdd"/)
     // nur solange nichts erfasst ist
     assert.match(s, /const leer = computed\(\(\) => !rows\.value\.some\((medikament|arzt)RowHasData\)\)/)
-    // „＋“ öffnet das Fenster gleich mit einem neuen Eintrag
-    assert.match(s, /function startAdd\(\): void \{\n\s*openSheet\(\)\n\s*addRow\(\)/)
+    // „＋“ öffnet das Fenster gleich mit einem neuen Eintrag (Medikationsplan: erst nach der einmaligen Erklärung
+    // „Blutverdünnung und Diabetes“, deshalb wartend; Maintainer 2026-12-16)
+    assert.match(s, /function startAdd\(\): void \{\n\s*openSheet\(\)\n\s*addRow\(\)|async function startAdd\(\): Promise<void> \{\n\s*if \(await openSheet\(\)\) addRow\(\)/)
   }
   // Packung vom Einsatz aus gescannt: das Fenster zeigt Ergebnis und Meldung.
   assert.match(read('MedplanFunction.vue'), /pkgScanOpen\.value = false[^\n]*\n\s*sheetOpen\.value = true/)

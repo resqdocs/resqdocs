@@ -102,7 +102,7 @@ test('Vorschaufeld mit fester Höhe für zwei Zeilen: nach dem Schreiben rückt 
   assert.match(einsatz, /:class="useLongText \? 'h-\[4\.125rem\]' : 'min-h-11'"[^>]*data-write-directly/)
 })
 
-test('Textbausteine: der Text wird im Schreib-Fenster bearbeitet, nicht in einem kleinen Textfeld der Karte', () => {
+test('Textvorlagen: der Text wird im Schreib-Fenster bearbeitet, nicht in einem kleinen Textfeld der Karte', () => {
   const snip = read('../../apps/pico-pwa/src/components/library/SnippetLibrarySection.vue')
   const tpl = snip.slice(snip.indexOf('<template>'))
   assert.doesNotMatch(tpl, /<textarea[^>]*v-model="draftText"/, 'kein Textfeld in der Karte')

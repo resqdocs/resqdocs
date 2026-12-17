@@ -32,6 +32,13 @@ const medCount = computed(() => structuredRows.value.filter((r) => r.name.trim()
 const alsoAddMeds = ref(false)
 
 const scanOpen = ref(false)
+// Jeder Tipp auf den Scan-Knopf ist ein neuer Scan (neuer Schlüssel = Overlay neu eingehängt), auch wenn das vorige
+// Overlay noch offen steht, weil der Scanner nie geantwortet hat.
+const scanKey = ref(0)
+function startScan(): void {
+  scanKey.value++
+  scanOpen.value = true
+}
 const manualOpen = ref(false)
 const manualText = ref('')
 
@@ -91,7 +98,7 @@ onMounted(() => {
 <template>
   <!-- BMP-Kamera als Vollbild (teleported; z-50 > Sheet z-40) -->
   <Teleport to="body">
-    <CodeScanOverlay v-if="scanOpen" :profile="BMP_PROFILE" @decoded="onDecoded($event.text)" @cancel="scanOpen = false" />
+    <CodeScanOverlay v-if="scanOpen" :key="scanKey" :profile="BMP_PROFILE" @decoded="onDecoded($event.text)" @cancel="scanOpen = false" />
   </Teleport>
 
   <!-- Review-Sheet (Bottom-Sheet, teleported; bewusst KEIN daisyUI .modal wegen z-999 ueber der Kamera) -->
@@ -104,7 +111,7 @@ onMounted(() => {
         </div>
 
         <div class="flex flex-wrap gap-2">
-          <button type="button" class="btn btn-sm btn-primary min-h-11 gap-1" @click="scanOpen = true">{{ aussteller ? 'Erneut scannen' : 'Code scannen' }}</button>
+          <button type="button" class="btn btn-sm btn-primary min-h-11 gap-1" @click="startScan">{{ aussteller ? 'Erneut scannen' : 'Code scannen' }}</button>
           <button type="button" class="btn btn-sm btn-ghost min-h-11" @click="manualOpen = !manualOpen">Text einfügen</button>
         </div>
 

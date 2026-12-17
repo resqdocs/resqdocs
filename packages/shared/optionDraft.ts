@@ -5,8 +5,8 @@
 // auch wenn man ihren Text ändert: Standard und „allein“ hängen an der Zeile, und beim Übernehmen ziehen
 // Verweise im ganzen Baum mit (Bedingungen anderer Elemente, abhängige Standardwerte).
 //
-// Das Vorlagenformat bleibt unverändert: am Feld stehen weiter `options`, `default`, `exclusiveOptions` und
-// `defaultEmpty` als exakte Texte. Ältere App-Versionen lesen das Ergebnis also ohne Weiteres.
+// Das Vorlagenformat bleibt unverändert: am Feld stehen weiter `options`, `default`, `exclusiveOptions`,
+// `pinnedOptions`, `selectionOrder` und `defaultEmpty` als exakte Texte. Ältere App-Versionen lesen das Ergebnis also ohne Weiteres.
 import type { Condition, ConditionalDefault, Container, Field, Node } from './model.ts'
 import { findNode } from './creator.ts'
 
@@ -23,11 +23,15 @@ export interface OptionRow {
 export interface OptionDraft {
   rows: OptionRow[]
   /** Ausdrücklich gesetzter Standard (Zeilen-Kennung). null = keiner gesetzt: dann gilt die oberste Option,
-   *  bei Mehrfachauswahl mit `defaultEmpty` gar keine. */
+   *  mit `defaultEmpty` gar keine. */
   defaultKey: string | null
   /** Zeilen, die bei Mehrfachauswahl „allein“ stehen (schließen andere aus). */
   exclusive: string[]
-  /** Mehrfachauswahl startet ohne Auswahl. */
+  /** Zeilen, die bei Mehrfachauswahl „immer vorn“ stehen (in der Ausgabe zuerst, in Listenreihenfolge). */
+  pinned: string[]
+  /** Mehrfachauswahl in der Reihenfolge, wie angeklickt (`selectionOrder: 'clicked'`). */
+  clickOrder: boolean
+  /** Auswahl startet ohne Auswahl (Einfach- und Mehrfachauswahl). */
   defaultEmpty: boolean
   /** Mehrfachauswahl (nur Lesewert: der Schalter bleibt im Eigenschaften-Panel). */
   multiple: boolean
@@ -63,13 +67,17 @@ export function draftFromField(field: Field, nextKey: () => string): OptionDraft
   const byText = (t: unknown): string | null => (t === undefined || t === null ? null : rows.find((r) => r.from === keyOf(t))?.key ?? null)
   const exclusiveKeys = new Set(listOf(field.exclusiveOptions).map(keyOf))
   const exclusive = rows.filter((r) => exclusiveKeys.has(r.from!)).map((r) => r.key)
+  const pinnedKeys = new Set(listOf(field.pinnedOptions).map(keyOf))
+  const pinned = rows.filter((r) => pinnedKeys.has(r.from!)).map((r) => r.key)
   const bound = byText(field.default)
   return {
     rows,
     defaultKey: bound,
     boundDefault: bound,
     exclusive: [...new Set(exclusive)],
-    defaultEmpty: field.multiple === true && field.defaultEmpty === true,
+    pinned: [...new Set(pinned)],
+    clickOrder: field.selectionOrder === 'clicked',
+    defaultEmpty: field.defaultEmpty === true,
     multiple: field.multiple === true,
     ignored: all.filter((o) => o !== '' && !isOptionValue(o)).length,
   }
@@ -77,7 +85,7 @@ export function draftFromField(field: Field, nextKey: () => string): OptionDraft
 
 /** Die Zeile, die im Einsatz vorausgewählt ist (deckungsgleich mit fillValue), oder null. */
 export function effectiveDefaultKey(d: OptionDraft): string | null {
-  if (d.multiple && d.defaultEmpty) return null
+  if (d.defaultEmpty) return null
   const filled = d.rows.filter((r) => clean(r.text) !== '')
   if (d.defaultKey && filled.some((r) => r.key === d.defaultKey)) return d.defaultKey
   return filled[0]?.key ?? null
@@ -133,6 +141,7 @@ export function removeRows(d: OptionDraft, keys: readonly string[]): OptionDraft
     rows: d.rows.filter((r) => !gone.has(r.key)),
     defaultKey: d.defaultKey && gone.has(d.defaultKey) ? null : d.defaultKey,
     exclusive: d.exclusive.filter((k) => !gone.has(k)),
+    pinned: d.pinned.filter((k) => !gone.has(k)),
   }
 }
 
@@ -160,10 +169,21 @@ export function setExclusive(d: OptionDraft, key: string, on: boolean): OptionDr
   return { ...d, exclusive }
 }
 
+/** Option „immer vorn“ (nur Mehrfachauswahl): steht gewählt im Protokolltext zuerst. */
+export function setPinned(d: OptionDraft, key: string, on: boolean): OptionDraft {
+  const pinned = on ? [...new Set([...d.pinned, key])] : d.pinned.filter((k) => k !== key)
+  return { ...d, pinned }
+}
+
+/** Mehrfachauswahl in der Reihenfolge, wie angeklickt, statt in Listenreihenfolge. */
+export function setClickOrder(d: OptionDraft, on: boolean): OptionDraft {
+  return { ...d, clickOrder: on }
+}
+
 export function setDefaultEmpty(d: OptionDraft, on: boolean): OptionDraft {
   // Der gesetzte Standard bleibt in der Arbeitsliste stehen: schaltet man „ohne Vorauswahl“ wieder aus, gilt er
   // wieder. Ins Feld kommt er bei „ohne Vorauswahl“ nicht (planFieldPatch).
-  return { ...d, defaultEmpty: d.multiple && on }
+  return { ...d, defaultEmpty: on }
 }
 
 export interface DraftProblems {
@@ -241,6 +261,8 @@ function planFieldPatch(field: Field, d: OptionDraft): Record<string, unknown> {
     patch.customStartEmpty = undefined
     patch.multiple = undefined
     patch.exclusiveOptions = undefined
+    patch.pinnedOptions = undefined
+    patch.selectionOrder = undefined
     patch.multiSeparator = undefined
     patch.defaultEmpty = undefined
     if (field.default !== undefined && oldKeys.has(keyOf(field.default))) patch.default = undefined
@@ -250,7 +272,7 @@ function planFieldPatch(field: Field, d: OptionDraft): Record<string, unknown> {
   patch.options = rows.map((r) => r.value)
   // Aus dem Freitext-Feld wird eine Auswahl ohne „individuell“: „Eigener Wert startet leer“ hätte keinen Schalter mehr.
   if (field.customStartEmpty !== undefined && field.allowCustom !== true) patch.customStartEmpty = undefined
-  const empty = field.multiple === true && d.defaultEmpty
+  const empty = d.defaultEmpty
   // Ausdrücklich gesetzter Standard bleibt ausdrücklich; war keiner gesetzt (es gilt die oberste Option), bleibt
   // das Feld ohne `default`. So ändert ein bloßes Öffnen und Übernehmen nichts.
   // Ein Standard, der keine Option ist (z. B. aus der Zeit vor der Liste), wirkt nicht und bleibt unangetastet,
@@ -259,6 +281,10 @@ function planFieldPatch(field: Field, d: OptionDraft): Record<string, unknown> {
   patch.default = empty ? undefined : textOf(d.defaultKey) ?? (stale ? field.default : undefined)
   const exclusive = rows.filter((r) => d.exclusive.includes(r.key)).map((r) => r.value)
   patch.exclusiveOptions = exclusive.length ? exclusive : undefined
+  // „immer vorn“ hängt wie „allein“ an der Zeile: Umbenennen zieht mit, Löschen nimmt es mit weg.
+  const pinned = rows.filter((r) => d.pinned.includes(r.key)).map((r) => r.value)
+  patch.pinnedOptions = pinned.length ? pinned : undefined
+  patch.selectionOrder = d.clickOrder ? 'clicked' : undefined
   patch.defaultEmpty = empty ? true : undefined
   return patch
 }
@@ -293,10 +319,10 @@ function affectedBy(root: Container, fieldId: string, removed: readonly string[]
   const out: AffectedRef[] = []
   const walk = (n: Node): void => {
     const lost = new Set<string>()
-    for (const c of listOf(n.dependsOn?.conditions) as Condition[]) if (c?.fieldId === fieldId) for (const o of listOf(c.options)) if (removed.includes(keyOf(o))) lost.add(keyOf(o))
+    for (const c of listOf(n.dependsOn?.conditions) as Condition[]) if (c?.fieldId === fieldId) for (const o of [...listOf(c.options), ...listOf(c.notOptions)]) if (removed.includes(keyOf(o))) lost.add(keyOf(o))
     if (n.type === 'field') {
       for (const r of listOf(n.defaultWhen) as ConditionalDefault[]) {
-        if (r?.fieldId === fieldId) for (const o of listOf(r.options)) if (removed.includes(keyOf(o))) lost.add(keyOf(o))
+        if (r?.fieldId === fieldId) for (const o of [...listOf(r.options), ...listOf(r.notOptions)]) if (removed.includes(keyOf(o))) lost.add(keyOf(o))
         if (n.id === fieldId && r && removed.includes(keyOf(r.value))) lost.add(keyOf(r.value)) // eigene Regel setzt eine entfallende Option
       }
     }
@@ -315,21 +341,28 @@ export function applyOptionEdit(root: Container, fieldId: string, plan: OptionPl
   const gone = new Set(plan.removed)
   // Entfernte Optionen fallen aus einer Bedingung nur, wenn darin noch eine andere steht. Eine Bedingung ohne Option
   // würde übergangen und die Regel griffe dann öfter als vorher; mit der alten Option trifft sie wie bisher nie zu.
+  // Das gilt auch verneint: „ist nicht“ mit nur entfernten Optionen trifft nie zu (conditionMet in dependencies.ts),
+  // die Bedingung zeigt die alten Optionen im Bedingungs-Editor als „gibt es im Feld nicht mehr“.
   const mapOptions = (raw: unknown): string[] => {
     const list = listOf(raw) as string[]
     const kept = list.filter((o) => !gone.has(keyOf(o)))
     return (kept.length ? kept : list).map((o) => plan.renamed.get(keyOf(o)) ?? o)
+  }
+  // Verneinte Antworten („ist nicht“, notOptions) ziehen genauso mit.
+  const mapCondition = <C extends Condition>(c: C): C => {
+    const n = (c as { notOptions?: unknown }).notOptions
+    return { ...c, options: mapOptions(c.options), ...(Array.isArray(n) ? { notOptions: mapOptions(n) } : {}) }
   }
   const touchesRefs = plan.renamed.size > 0 || gone.size > 0
 
   const walk = (n: Node): Node => {
     let out: Node = n
     if (touchesRefs && out.dependsOn && Array.isArray(out.dependsOn.conditions) && out.dependsOn.conditions.some((c) => c?.fieldId === fieldId)) {
-      out = { ...out, dependsOn: { ...out.dependsOn, conditions: out.dependsOn.conditions.map((c) => (c?.fieldId === fieldId ? { ...c, options: mapOptions(c.options) } : c)) } }
+      out = { ...out, dependsOn: { ...out.dependsOn, conditions: out.dependsOn.conditions.map((c) => (c?.fieldId === fieldId ? mapCondition(c) : c)) } }
     }
     if (out.type === 'field') {
       let rules = Array.isArray(out.defaultWhen) ? out.defaultWhen : out.defaultWhen
-      if (touchesRefs && Array.isArray(rules) && rules.some((r) => r?.fieldId === fieldId)) rules = rules.map((r) => (r?.fieldId === fieldId ? { ...r, options: mapOptions(r.options) } : r))
+      if (touchesRefs && Array.isArray(rules) && rules.some((r) => r?.fieldId === fieldId)) rules = rules.map((r) => (r?.fieldId === fieldId ? mapCondition(r) : r))
       if (out.id === fieldId) {
         // eigene Regeln setzen eine eigene Option: umbenannt mitziehen, entfallen -> Regel entfällt
         if (touchesRefs && Array.isArray(rules) && rules.length) rules = rules.filter((r) => !r || !gone.has(keyOf(r.value))).map((r) => (r && plan.renamed.has(keyOf(r.value)) ? { ...r, value: plan.renamed.get(keyOf(r.value))! } : r))

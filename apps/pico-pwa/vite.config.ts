@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath, URL } from 'node:url'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { hashWebSources } from '../../scripts/web-source-hash.mjs'
+import { thirdPartyLicensesPlugin } from '../../scripts/licenses/vite-plugin.mjs'
 
 // Build-Kennung: App-Version + Build-Zeitpunkt. Ändert sich mit JEDEM Build (App-Version, Einführung).
 // Der Hinweis beim Start (useDisclaimer) hängt NICHT daran, sondern an seiner Textversion.
@@ -27,7 +28,7 @@ function buildInfoPlugin() {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [vue(), tailwindcss(), buildInfoPlugin()],
+  plugins: [vue(), tailwindcss(), buildInfoPlugin(), thirdPartyLicensesPlugin()],
   define: {
     __APP_BUILD_ID__: JSON.stringify(APP_BUILD_ID),
   },

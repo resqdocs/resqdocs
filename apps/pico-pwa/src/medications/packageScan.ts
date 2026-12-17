@@ -10,6 +10,8 @@
 
 import type { ScanResultFormat } from '../medplan/scanProfiles.ts'
 import { staerkeOhneDuplikat } from '@resqdocs/protocol-core/functions/registry'
+import { isBlutverduennung, isDiabetesMittel } from '@resqdocs/protocol-core/functions/medZusatz'
+import type { MedikamenteRow } from '@resqdocs/protocol-core/model'
 
 /** Format aus dem Scanner (CodeScanOverlay); 'qrcode' kommt im Packungs-Profil nicht vor. */
 export type PackageBarcodeFormat = ScanResultFormat
@@ -54,10 +56,21 @@ export function packageScanName(pzn: string, resolved: string | null): string {
  */
 export function packageScanRow(
   pzn: string,
-  entry: { wirkstoff?: string; label?: string; staerke?: string } | null | undefined,
+  entry: { wirkstoff?: string; label?: string; staerke?: string; blutverduennung?: string; diabetes?: string } | null | undefined,
   resolve: () => string | null,
-): { name: string; staerke?: string; pzn: string } {
+): Pick<MedikamenteRow, 'name' | 'staerke' | 'pzn' | 'blutverduennung' | 'diabetes'> & { pzn: string } {
   const name = (entry && (entry.wirkstoff || entry.label)) || packageScanName(pzn, resolve())
   const staerke = staerkeOhneDuplikat(name, entry?.staerke)
-  return { name, staerke, pzn }
+  return { name, staerke, pzn, ...zusatzFromLibrary(entry) }
+}
+
+/** Zusatz im Medikationsplan aus dem Bibliotheks-Eintrag an die Zeile (nur gesetzte Angaben). Wird immer übernommen,
+ *  auch wenn die Vorlage die Angabe gerade nicht zeigt: Schaltet man sie ein, stimmt die Zeile schon. */
+export function zusatzFromLibrary(entry: { blutverduennung?: string; diabetes?: string } | null | undefined): Pick<MedikamenteRow, 'blutverduennung' | 'diabetes'> {
+  const out: Pick<MedikamenteRow, 'blutverduennung' | 'diabetes'> = {}
+  const bv = entry?.blutverduennung
+  const dm = entry?.diabetes
+  if (isBlutverduennung(bv)) out.blutverduennung = bv
+  if (isDiabetesMittel(dm)) out.diabetes = dm
+  return out
 }

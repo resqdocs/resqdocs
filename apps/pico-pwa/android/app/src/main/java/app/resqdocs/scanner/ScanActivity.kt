@@ -56,6 +56,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import app.resqdocs.R
 import androidx.core.view.WindowInsetsCompat
 import zxingcpp.BarcodeReader
+import java.lang.ref.WeakReference
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -68,6 +69,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * Bedienung: Start-Zoom aus dem Mindest-Fokusabstand, Zoom per Fingergeste und Regler, Tippen zum
  * Fokussieren, Licht. Bleibt der Treffer aus, fokussiert die Activity periodisch auf die Bildmitte nach.
+ * Gemerkter Zoom (Option rememberedZoom): Er gilt sofort beim Start, Start-Zoom und verzoegerter Start-Zoom
+ * entfallen. Jedes Ergebnis meldet den Zoom beim Schliessen und ob der Nutzer selbst gezoomt hat (EXTRA_ZOOM,
+ * EXTRA_USER_ZOOMED); die App merkt sich nur selbst eingestellten Zoom.
  *
  * Mehrfach-Modus (Optionen multi / multiToggleLabel): Der Bildschirm bleibt nach einem Treffer offen und
  * sammelt Codes, bis Fertig, Schliessen oder Zurueck ihn beenden. Mit multiToggleLabel schaltet ein Schalter
@@ -89,7 +93,16 @@ class ScanActivity : AppCompatActivity() {
         const val EXTRA_ITEM_FORMATS = "scan.result.items.formats"
         /** Nur mit Schalter: seine letzte Stellung. */
         const val EXTRA_MULTI_ON = "scan.result.multiOn"
+        /** Zoom beim Schliessen (CameraX-zoomRatio, 1 = Hauptlinse); fehlt, wenn die Kamera nie lief. */
+        const val EXTRA_ZOOM = "scan.result.zoom"
+        /** Hat der Nutzer selbst gezoomt (Geste oder Regler)? Nur dann merkt sich die App den Zoom. */
+        const val EXTRA_USER_ZOOMED = "scan.result.userZoomed"
         const val RESULT_CAMERA_ERROR = RESULT_FIRST_USER + 1
+        /** Callback-ID des Plugin-Aufrufs; kommt unveraendert mit dem Ergebnis zurueck (abgeloeste Scans erkennen). */
+        const val EXTRA_CALL_ID = "scan.callId"
+
+        /** Zuletzt gestartete Instanz, damit eine neue einen noch offenen Vorgaenger schliesst. Nur Haupt-Thread. */
+        private var running: WeakReference<ScanActivity>? = null
 
         /** Anteil der Bildbreite fuer den Zielrahmen. */
         private const val FRAME_FILL = 0.72f
@@ -108,6 +121,7 @@ class ScanActivity : AppCompatActivity() {
         private const val STATE_ITEM_TEXTS = "scan.state.items.texts"
         private const val STATE_ITEM_FORMATS = "scan.state.items.formats"
         private const val STATE_ITEM_KEYS = "scan.state.items.keys"
+        private const val STATE_USER_ZOOM = "scan.state.userZoom"
     }
 
     private lateinit var options: ScanOptions
@@ -121,6 +135,10 @@ class ScanActivity : AppCompatActivity() {
     private val done = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var camera: Camera? = null
+    /** Gebundene Anwendungsfaelle, damit das Schliessen genau sie sofort freigibt (releaseCamera). Nur Haupt-Thread. */
+    private var cameraProvider: ProcessCameraProvider? = null
+    private var boundPreview: Preview? = null
+    private var boundAnalysis: ImageAnalysis? = null
     private var torchOn = false
 
     // Diagnose ohne Inhalt: nur Technik (Kamera, Aufloesung, Zoom, Fokus, Versuche).
@@ -131,6 +149,8 @@ class ScanActivity : AppCompatActivity() {
     @Volatile private var lastDecodeMs = 0
     /** Nutzer hat selbst gezoomt (Geste oder Regler) - ein verzoegerter Start-Zoom ueberschreibt das nicht. */
     private var userZoomed = false
+    /** Eigener Zoom von vor einem Neuaufbau der Activity (z. B. Drehung); 0 = keiner. */
+    private var restoredUserZoom = 0f
 
     // Mehrfach-Modus. Alle Felder werden nur auf dem Haupt-Thread gelesen und geschrieben.
     /** Mehrfach-Modus an? Mit Schalter dessen Stellung, sonst fest options.multi. */
@@ -153,10 +173,17 @@ class ScanActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Ein noch offener Vorgaenger (abgeloester Scan) schliesst sofort und gibt die Kamera frei.
+        running?.get()?.let { previous ->
+            if (previous !== this && !previous.isFinishing && !previous.isChangingConfigurations) previous.finishSuperseded()
+        }
+        running = WeakReference(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         options = ScanOptions.fromIntent(intent)
         multiOn = options.multi
         if (multiCapable && savedInstanceState != null) restoreMultiState(savedInstanceState)
+        restoredUserZoom = savedInstanceState?.getFloat(STATE_USER_ZOOM, 0f) ?: 0f
+        if (restoredUserZoom > 0f) userZoomed = true
         reader = BarcodeReader(options.readerOptions())
         setContentView(buildLayout())
         if (multiCapable) {
@@ -165,6 +192,14 @@ class ScanActivity : AppCompatActivity() {
             onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     finishCollected()
+                }
+            })
+        } else {
+            // Zurueck-Taste und -Geste wie der Schliessen-Knopf: mit Zoom-Angaben, damit ein selbst eingestellter Zoom
+            // auch dann gemerkt wird (sonst beendet Android die Activity ohne Ergebnisdaten; Review Build 53).
+            onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (done.compareAndSet(false, true)) finishWith(RESULT_CANCELED, null) else finish()
                 }
             })
         }
@@ -183,15 +218,27 @@ class ScanActivity : AppCompatActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
+    /** Jeder Ausgang (auch Zurueck ohne Mehrfach-Modus, das nur finish() ruft) gibt die Kamera sofort frei. */
+    override fun onPause() {
+        super.onPause()
+        if (isFinishing) releaseCamera()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        releaseCamera()
+        if (running?.get() === this) running = null
         mainHandler.removeCallbacksAndMessages(null)
         analysisExecutor.shutdown()
     }
 
-    /** Ein Neuaufbau der Activity (z. B. Drehung) darf Erfasstes nicht verlieren. Nur gelesener Inhalt, nie Bilder. */
+    /**
+     * Ein Neuaufbau der Activity (z. B. Drehung) darf Erfasstes und den eigenen Zoom nicht verlieren. Nur gelesener
+     * Inhalt und eine Zahl, nie Bilder.
+     */
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        if (userZoomed) camera?.cameraInfo?.zoomState?.value?.let { outState.putFloat(STATE_USER_ZOOM, it.zoomRatio) }
         if (!multiCapable) return
         outState.putBoolean(STATE_MULTI_ON, multiOn)
         outState.putStringArrayList(STATE_ITEM_BYTES, itemBytes)
@@ -216,6 +263,8 @@ class ScanActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- Kamera
 
     private fun bindCamera(provider: ProcessCameraProvider) {
+        // Schon geschlossen, bevor CameraX bereit war: die Kamera gar nicht erst belegen.
+        if (isFinishing) return
         val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
         val selector = ResolutionSelector.Builder()
             .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
@@ -231,6 +280,9 @@ class ScanActivity : AppCompatActivity() {
 
         provider.unbindAll()
         val cam = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+        cameraProvider = provider
+        boundPreview = preview
+        boundAnalysis = analysis
         camera = cam
         torchButton.visibility = if (cam.cameraInfo.hasFlashUnit()) View.VISIBLE else View.INVISIBLE
         cam.cameraInfo.zoomState.observe(this) { z -> zoomBar.progress = (z.linearZoom * 100).toInt() }
@@ -248,10 +300,25 @@ class ScanActivity : AppCompatActivity() {
         val focal = info.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: 0f
         val sensor = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
         val sensorShort = if (sensor != null) minOf(sensor.width, sensor.height) else 0f
-        val maxZoom = cam.cameraInfo.zoomState.value?.maxZoomRatio ?: 1f
-        val zoom = StartZoom.compute(diopters, calibrated, focal, sensorShort, options.codeSizeMm, FRAME_FILL, maxZoom)
-        val delayed = zoom > 1f && options.startZoomDelayMs > 0
-        if (delayed) {
+        val zoomState = cam.cameraInfo.zoomState.value
+        val maxZoom = zoomState?.maxZoomRatio ?: 1f
+        // Gemerkter Zoom dieser Scan-Art (bzw. der eigene Zoom vor einer Drehung): sofort setzen, in den Bereich dieses
+        // Geraets geklemmt, und weder Start-Zoom noch verzoegerten Start-Zoom anwenden - die Kamera springt nicht.
+        val keptZoom = if (restoredUserZoom > 0f) restoredUserZoom else options.rememberedZoom
+        val remembered = when {
+            keptZoom <= 0f -> 0f
+            zoomState != null -> keptZoom.coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
+            else -> keptZoom
+        }
+        val zoom = if (remembered > 0f) {
+            remembered
+        } else {
+            StartZoom.compute(diopters, calibrated, focal, sensorShort, options.codeSizeMm, FRAME_FILL, maxZoom)
+        }
+        val delayed = remembered <= 0f && zoom > 1f && options.startZoomDelayMs > 0
+        if (remembered > 0f) {
+            cam.cameraControl.setZoomRatio(remembered)
+        } else if (delayed) {
             // Erst ohne Zoom (Ratio 1 = Hauptlinse), damit ein grosser Code ganz ins Bild passt; ohne Treffer
             // und ohne eigenes Zoomen nach der Wartezeit auf den Start-Zoom.
             mainHandler.postDelayed({
@@ -266,10 +333,10 @@ class ScanActivity : AppCompatActivity() {
             diopters <= 0f -> "Fixfokus"
             calibrated -> "Nahgrenze ~${(100f / diopters).toInt()} cm"
             else -> "Fokus unkalibriert"
-        } + if (delayed) {
-            " · Start-Zoom 1.0 -> ${"%.1f".format(zoom)} nach ${"%.1f".format(options.startZoomDelayMs / 1000f)} s"
-        } else {
-            " · Start-Zoom ${"%.1f".format(zoom)}"
+        } + when {
+            remembered > 0f -> " · Zoom gemerkt ${"%.1f".format(remembered)}"
+            delayed -> " · Start-Zoom 1.0 -> ${"%.1f".format(zoom)} nach ${"%.1f".format(options.startZoomDelayMs / 1000f)} s"
+            else -> " · Start-Zoom ${"%.1f".format(zoom)}"
         }
         updateDiag()
     }
@@ -333,8 +400,41 @@ class ScanActivity : AppCompatActivity() {
     private fun finishWith(code: Int, data: Intent?) {
         val out = data ?: Intent()
         out.putExtra(EXTRA_DIAG, diagText())
+        // Zoom beim Schliessen und ob er selbst eingestellt war, vor releaseCamera (danach ist camera null).
+        camera?.cameraInfo?.zoomState?.value?.let { out.putExtra(EXTRA_ZOOM, it.zoomRatio) }
+        out.putExtra(EXTRA_USER_ZOOMED, userZoomed)
+        intent.getStringExtra(EXTRA_CALL_ID)?.let { out.putExtra(EXTRA_CALL_ID, it) }
         setResult(code, out)
+        releaseCamera()
         finish()
+    }
+
+    /**
+     * Gibt die Kamera sofort frei, nicht erst, wenn CameraX das Ende des Lebenszyklus bemerkt: Ein gleich danach
+     * gestarteter Scan findet sie so frei vor. Bewusst nur die eigenen Anwendungsfaelle statt unbindAll():
+     * ProcessCameraProvider gilt fuer den ganzen Prozess, ein spaetes unbindAll() (onDestroy laeuft oft erst nach
+     * dem Start der naechsten ScanActivity) wuerde deren Kamera mit abschalten. Mehrfacher Aufruf ist unschaedlich.
+     */
+    private fun releaseCamera() {
+        val provider = cameraProvider ?: return
+        val preview = boundPreview
+        val analysis = boundAnalysis
+        cameraProvider = null
+        boundPreview = null
+        boundAnalysis = null
+        camera = null
+        try {
+            analysis?.clearAnalyzer()
+            if (preview != null && analysis != null) provider.unbind(preview, analysis)
+        } catch (e: Exception) {
+            // CameraX schon beendet oder die Faelle schon geloest: nichts mehr freizugeben.
+        }
+    }
+
+    /** Ein neuerer Scan hat diesen abgeloest. Das Plugin erkennt das Ergebnis an EXTRA_CALL_ID und verwirft es. */
+    private fun finishSuperseded() {
+        if (!done.compareAndSet(false, true)) return
+        finishWith(RESULT_CANCELED, null)
     }
 
     // ---------------------------------------------------------------- Mehrfach-Modus

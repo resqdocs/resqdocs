@@ -12,7 +12,9 @@ import InfoIcon from './InfoIcon.vue'
 import TabRef from './TabRef.vue'
 
 defineOptions({ inheritAttrs: false })
-const props = defineProps<{ info: InfoText }>()
+// inPlace: Erklaerung NICHT an body haengen. Fuer eine ⓘ in einem nativen Fenster (showModal): Was an body haengt, laege
+// dort hinter der obersten Ebene des Browsers und waere unsichtbar.
+const props = defineProps<{ info: InfoText; inPlace?: boolean }>()
 
 const panelId = useId()
 const open = ref(false)
@@ -90,7 +92,7 @@ onBeforeUnmount(close)
   >
     <InfoIcon class="size-[18px]" />
   </button>
-  <Teleport to="body">
+  <Teleport to="body" :disabled="props.inPlace">
     <template v-if="open">
       <button v-if="pinned" type="button" class="fixed inset-0 z-[1000] cursor-default" aria-label="Erklärung schließen" @click.stop="close"></button>
       <div

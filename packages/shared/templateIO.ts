@@ -3,6 +3,7 @@
 
 import type { Container } from './model.ts'
 import { pruneCloze } from './cloze.ts'
+import { guardTreeConditions } from './dependencies.ts'
 import { parseNeeds, templateNeeds, type FeatureVersions, type Needs } from './templateNeeds.ts'
 
 export const PROTOCOL_SCHEMA = 'resqdocs-protocol'
@@ -15,7 +16,8 @@ export const PROTOCOL_VERSION = 1
  */
 export function exportTemplate(root: Container, fv?: FeatureVersions): string {
   const requires = fv ? templateNeeds(fv, [root]) : null
-  return JSON.stringify({ schema: PROTOCOL_SCHEMA, version: PROTOCOL_VERSION, ...(requires ? { requires } : {}), tree: root }, null, 2)
+  // Platzhalter für ältere Apps in verneinten/„individuell“-Bedingungen (guardTreeConditions).
+  return JSON.stringify({ schema: PROTOCOL_SCHEMA, version: PROTOCOL_VERSION, ...(requires ? { requires } : {}), tree: guardTreeConditions(root) }, null, 2)
 }
 
 /**
@@ -48,11 +50,11 @@ export function parseTemplate(json: string): ParseResult {
     return { ok: false, error: 'Kein gueltiges JSON.' }
   }
   const o = parsed as { schema?: unknown; version?: unknown; tree?: unknown; requires?: unknown }
-  if (o?.schema !== PROTOCOL_SCHEMA) return { ok: false, error: 'Keine ResQDocs-Vorlage (schema fehlt oder falsch).' }
+  if (o?.schema !== PROTOCOL_SCHEMA) return { ok: false, error: 'Keine ResQDocs-Protokollvorlage (schema fehlt oder falsch).' }
   if (typeof o.version !== 'number' || o.version > PROTOCOL_VERSION) {
     return { ok: false, error: `Version ${String(o.version)} wird von dieser App-Version nicht unterstuetzt.` }
   }
-  if (!isContainerLike(o.tree)) return { ok: false, error: 'Die Vorlage hat keinen gültigen Aufbau.' }
+  if (!isContainerLike(o.tree)) return { ok: false, error: 'Die Protokollvorlage hat keinen gültigen Aufbau.' }
   const needs = parseNeeds(o.requires)
-  return { ok: true, tree: pruneCloze(o.tree), ...(needs ? { needs } : {}) } // Lücken ohne Ziel (fremde/gekürzte Vorlage) entfernen
+  return { ok: true, tree: guardTreeConditions(pruneCloze(o.tree)), ...(needs ? { needs } : {}) } // Lücken ohne Ziel (fremde/gekürzte Protokollvorlage) entfernen
 }

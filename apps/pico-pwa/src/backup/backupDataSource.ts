@@ -5,6 +5,7 @@ import { resolveProtocolRepository, resolveBlockRepository, getPersistenceDegrad
 import type { SnippetPayload } from '@resqdocs/protocol-core/snippetIO'
 import { useStorage } from '../storage/useStorage.ts'
 import { getSharedCapacitorSqlClient } from '../storage/sqlite/capacitorSqlClient.ts'
+import { readDataRev } from '../storage/sqlite/dataRev.ts'
 import { createPznLibrarySqliteRepository } from '../medications/pznLibrarySqliteRepository.ts'
 import { fromEntries, listSorted, emptyLibrary, type PznLibrary } from '../medications/pznLibrary.ts'
 import type { BackupDataSource } from './backupService.ts'
@@ -28,6 +29,7 @@ export function createAppBackupDataSource(app: { version: string; build?: string
       return entries.length === 0 ? null : fromEntries(entries)
     },
     appInfo: () => app,
+    dataRev: async () => readDataRev(await getSharedCapacitorSqlClient()),
   }
 }
 

@@ -11,11 +11,12 @@ diese Datei deckt nur das *Veröffentlichen* ab.
 ## Voraussetzungen (Stand: bereits erfüllt)
 
 - **Lizenz:** `LICENSE` = GPLv3 → erfüllt F-Droids FOSS-Pflicht.
-- **Keine proprietären Abhängigkeiten:** Der Release-Dependency-Tree
-  (`./gradlew :app:dependencies`) enthält **kein Firebase / play-services / GMS**
-  (nur FOSS-Libs gson, Tink, guava). Der typische Capacitor→F-Droid-Blocker
-  (firebase-messaging / play-services-location) greift hier **nicht**, weil keine
-  Push-/Geolocation-Plugins genutzt werden.
+- **Abhängigkeiten:** Kein Firebase, keine Analyse, keine Werbung, kein Absturzmelder. Seit der
+  Drive-Sicherung enthält der Release-Baum aber Google-Play-Dienste für die Google-Anmeldung
+  (`play-services-auth`, `-base`, `-basement`, `-tasks`, Credential Manager, über
+  `@capgo/capacitor-social-login`). Sie werden erst bei „Cloud verbinden“ benutzt. Der Gradle-Wächter
+  `pruefeScannerDatenschutz` sperrt Firebase, Messung, Werbung, Analyse und Absturzmelder im Release.
+  Für F-Droid ist die Anmeldung damit ein Blocker (eigener Build ohne Drive-Sicherung nötig).
 - **Datenschutz-URL:** `https://resqdocs.app/datenschutz` (für Play „Data safety"
   + Store-Eintrag) und `https://resqdocs.app/impressum`.
 - **App-ID:** `app.resqdocs`. Build-Tooling: JDK 21, Android SDK (Platform/
@@ -130,8 +131,22 @@ cd apps/pico-pwa && npm run build && npx cap sync android && cd android
 1. **Play-Console-Konto** (einmalig 25 $). App anlegen (Name, Sprache, kostenlos).
 2. **Store-Eintrag**: Beschreibung, Grafiken, Kategorie; **Datenschutz-URL** =
    `https://resqdocs.app/datenschutz`.
-3. **Data-safety-Formular** (Pflicht, **auch wenn nichts erhoben wird**):
-   „keine Daten erhoben/geteilt" deklarieren — erscheint sichtbar im Store.
+3. **Data-safety-Formular** (Pflicht, erscheint sichtbar im Store). Ab 3.0.0 (Fehler melden):
+   - Daten **erhoben**, **nicht geteilt**; Übertragung **verschlüsselt**; Erhebung **optional** (nur auf
+     „Bericht senden“). Die Frage nach Löschung auf Anfrage beantwortet der Maintainer.
+   - **App-Informationen und -Leistung > Absturzprotokolle** (Crash logs): Grund des App-Endes, Absturzangaben
+     (Aufruflisten nur mit erweitertem Fehlerprotokoll).
+   - **App-Informationen und -Leistung > Diagnose** (Diagnostics): Geräteangaben, technische Schalter,
+     Systemprotokoll der App nur mit erweitertem Fehlerprotokoll.
+   - **App-Aktivitäten > App-Interaktionen** (App interactions): Fehlerprotokoll, falls eingeschaltet (Tabwechsel,
+     Senden, Scannen, Teilen als Codes mit Zeit).
+   - **App-Aktivitäten > Sonstige von Nutzern erstellte Inhalte** (Other user-generated content): optionaler
+     Kommentar im Bericht und Inhalt eines geteilten Links mit Kurzlink.
+   - Zweck jeweils **App-Funktionen** und **Analysen** (Googles Definition von „Analysen“ umfasst ausdrücklich
+     „diagnose and fix bugs or crashes“); nicht für Werbung, Marketing oder Personalisierung.
+   - Nicht erhoben: Name, E-Mail, Nutzer-IDs der Google-Anmeldung (bleiben im Gerät), Dateien der Drive-Sicherung
+     (eigenes Konto, kein Zugriff für uns), Geräte- oder Werbe-ID.
+   - Bis 2.x galt „keine Daten erhoben/geteilt“.
 4. **Content-Rating**, Zielgruppe, App-Inhalte ausfüllen.
 5. **AAB hochladen** (Testing- oder Production-Track). Beim ersten Upload in
    **Play App Signing** aufnehmen lassen (bestätigen).
@@ -154,7 +169,7 @@ cd apps/pico-pwa && npm run build && npx cap sync android && cd android
 ## F-Droid
 
 **Voraussetzungen — bei diesem Projekt erfüllt:** öffentliches Quell-Repo, FOSS-
-Lizenz (GPLv3), nur FOSS-Abhängigkeiten (kein GMS, s. o.). F-Droid verteilt
+Lizenz (GPLv3), FOSS-Abhängigkeiten bis auf die Google-Anmeldung der Drive-Sicherung (s. o.). F-Droid verteilt
 **APK**, nicht AAB.
 
 **Verbleibende Hürde:** F-Droid **baut selbst reproduzierbar aus dem Quellcode** —

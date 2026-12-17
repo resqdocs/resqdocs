@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, watchEffect, provide } from 'vue'
-import BausteineTab from '@/components/library/BausteineTab.vue'
 import TabIcon from '@resqdocs/protocol-core-ui/components/TabIcon.vue'
 import SettingsTab from '@/components/settings/SettingsTab.vue'
 import BridgeButtonTextDialog from '@/components/BridgeButtonTextDialog.vue'
@@ -12,6 +11,11 @@ import PznNoticeBanner from '@/components/PznNoticeBanner.vue'
 import AppUpdateDialog from '@/components/AppUpdateDialog.vue'
 import ImportChoiceDialog from '@/components/ImportChoiceDialog.vue'
 import TabGuide, { TAB_GUIDE_HINT_ID } from '@/components/TabGuide.vue'
+import BridgeSetupHint from '@/components/BridgeSetupHint.vue'
+import BugReportHint from '@/components/BugReportHint.vue'
+import { bugHintShown } from '@/composables/bugReportHint'
+import { setupHintShown, useBridgeSetup } from '@/composables/useBridgeSetup'
+import { BRIDGE_SETUP_TEXT } from '@resqdocs/protocol-core-ui/terms'
 import { guideRequested, testNoticeClosed } from '@/components/tabGuideHints'
 import TestPhaseScreen from './components/TestPhaseScreen.vue'
 import { TEST_PHASE } from './testPhase'
@@ -39,6 +43,14 @@ import { keyboardOpen } from '@/shell/keyboard'
 import { syncAppearance, syncSystemBars } from '@/shell/systemBars'
 import { activeTab, type AppTab } from '@/composables/useActiveTab'
 import { bridgePageRequest } from '@/composables/useBridgePage'
+import { pznLibraryRequest } from '@/composables/medZusatzHint'
+import MedZusatzHint from '@/components/MedZusatzHint.vue'
+import BugReportSheet from '@/components/BugReportSheet.vue'
+import { connectDiagSettings, diagLog, diagRecording } from '@/diagnostics/diag'
+import { openBugReport } from '@/diagnostics/useBugReport'
+import { useAppVersion } from '@/composables/useAppVersion'
+import { Capacitor } from '@capacitor/core'
+import { BUG_REPORT_TEXT } from '@resqdocs/protocol-core-ui/terms'
 
 // Rework-Repositories auf die native Capacitor/SQLite-Schicht verdrahten (Web bleibt Memory). MUSS vor
 // dem ersten Aufloesen (protocolPersistence.init / useBlockLibrary) laufen -> synchron im Setup.
@@ -54,7 +66,7 @@ provide(longTextSizeKey, useLongTextSize())
 // Bildschirmtastatur: die App verkleinert das Layout (@capacitor/keyboard). Vollbild-Fenster füllen deshalb die
 // Layout-Höhe und passen sich einmal an, statt dem sichtbaren Bereich zu folgen.
 provide(keyboardLayoutKey, { open: keyboardOpen })
-// Textbausteine für die gemeinsame Auswahl (Editor und Einsatz): die SQLite-Bibliothek der App.
+// Textvorlagen für die gemeinsame Auswahl (Editor und Einsatz): die SQLite-Bibliothek der App.
 {
   const bausteine = useBausteine()
   provide(snippetSourceKey, { snippets: bausteine.snippets, loaded: bausteine.loaded, reload: bausteine.reload })
@@ -63,11 +75,14 @@ const protocolPersistence = useProtocolPersistence()
 const pznLookup = useMedicationLookup()
 const pznNotice = usePznNotice()
 const appUpdateNotice = useAppUpdateNotice()
+const appVersion = useAppVersion()
 onMounted(async () => {
   void storage.initLibrary()
   void protocolPersistence.init() // Rework-Bibliothek laden (nativ SQLite / Web Memory) + Auto-Save
   // Settings zuerst (await): der optionale Hintergrund-Check liest das Opt-in.
   await storage.loadSettings()
+  // Fehlerprotokoll erst jetzt an die Einstellungen binden: Standard aus, vorher wird nichts gespeichert.
+  connectDiagSettings(storage.settings, { version: () => appVersion.version.value, build: () => appVersion.build.value, platform: Capacitor.getPlatform() })
   // Hinweis auf eine neue App-Version (Schalter in den Einstellungen; Abruf bei jedem Oeffnen der App).
   void appUpdateNotice.maybeCheck()
   // PZN-Wörterbuch (Netz-Download) ist deaktiviert (IFA/DSGVO) → nur bei aktivem
@@ -108,7 +123,7 @@ watch([() => storage.settings.theme, prefersDark], () => syncSystemBars(), { imm
 // Bei „System“ folgt das Fenster wieder dem iPhone, und prefersDark oben meldet dessen Wechsel live.
 watch([() => storage.settingsLoaded.value, () => storage.settings.theme], ([loaded, theme]) => syncAppearance(loaded, theme), { immediate: true })
 
-// S4-Navigation: 4 Tabs. Gerät/Pico + Info/Hilfe liegen unter Einstellungen.
+// Navigation: 3 Tabs (Maintainer 2026-12-16; der Tab Bausteine ist in Vorlagen aufgegangen). Gerät/Pico + Info/Hilfe liegen unter Einstellungen.
 // Der aktive Tab ist geteilt (useActiveTab): Meldungen anderer Stellen richten sich danach.
 type Tab = AppTab
 
@@ -131,6 +146,12 @@ function selectTab(tab: Tab): void {
 watch(bridgePageRequest, () => {
   if (activeTab.value !== 'einstellungen') selectTab('einstellungen')
 })
+// „Zur PZN-Bibliothek“ in der Erklärung „Blutverdünnung und Diabetes“: ebenso, SettingsTab öffnet die Seite.
+watch(pznLibraryRequest, () => {
+  if (activeTab.value !== 'einstellungen') selectTab('einstellungen')
+})
+// Erinnerung nach „Später“ beim Starthinweis „Neu in 3.0: Bridge koppeln“ (Build 43): Punkt am Tab Einstellungen.
+const bridgeSetup = useBridgeSetup()
 
 // Angetippter Transfer-Link / geteilte Vorlagen-Datei (nativ): erst anbieten, wenn die Bibliothek geladen
 // und kein Start-Gate offen ist, dann auf den Vorlagen-Tab. Nachfrage und Import: LibraryBar/TemplateIO.
@@ -146,7 +167,11 @@ watchEffect(() => {
       !storage.settingsLoaded.value ||
       // Testversion: Die Einführung erscheint dort nicht von selbst; gewartet wird auf den Testhinweis und,
       // falls über ? geöffnet, auf die Einführung. Sonst bliebe ein angetippter Link ohne Wirkung.
-      (TEST_PHASE ? !testNoticeClosed.value || guideRequested.value : !storage.settings.dismissedHints.includes(TAB_GUIDE_HINT_ID)),
+      (TEST_PHASE ? !testNoticeClosed.value || guideRequested.value : !storage.settings.dismissedHints.includes(TAB_GUIDE_HINT_ID)) ||
+      // Starthinweis „Neu in 3.0: Bridge koppeln“ nach der Tour: die Nachfrage käme sonst über ihm.
+      setupHintShown.value ||
+      // Hinweis „Fehler melden“ (3.0, für alle) nach dem Bridge-Hinweis: ebenso.
+      bugHintShown.value,
   )
 })
 watch(incomingOpen, (item) => {
@@ -166,8 +191,13 @@ onMounted(() => {
   }, { immediate: true })
 })
 watch(activeTab, (t) => {
-  if (t === 'einsatz' && !thisDevice.value) void check()
+  // Beim Wechsel in den Einsatz und in die Einstellungen sofort prüfen; nur dort fragt die App über WLAN im Hintergrund nach.
+  if ((t === 'einsatz' || t === 'einstellungen') && !thisDevice.value) void check()
 })
+// Fehlerprotokoll (nur wenn eingeschaltet): Tabwechsel und Erreichbarkeit der Bridge als Codes.
+watch(activeTab, (to, from) => diagLog('app', 'tab', { from, to }))
+const { reachable: bridgeReachable } = useBridgeConnection()
+watch(bridgeReachable, (now) => diagLog('bridge', 'reachable', { state: String(now), transport: storage.settings.bridgeTransport }))
 
 // Temporärer Einsatzentwurf: Ablaufprüfung beim App-Resume und sparsam
 // periodisch, solange die App offen ist. `visibilitychange` deckt iOS/Android-
@@ -206,6 +236,10 @@ onBeforeUnmount(() => {
   <TabGuide />
   <!-- Testversion (Testphase): ersetzt die Einführung durch den Hinweis auf die Testanleitung. -->
   <TestPhaseScreen />
+  <!-- Nach dem Update auf 3.0, nur bisherige Nutzer: Bridge koppeln, Firmware 0.6.0 (nach der Tour). -->
+  <BridgeSetupHint />
+  <BugReportHint />
+  <MedZusatzHint />
 
   <!-- App-Hülle: Kopfzeile, Inhalt und Tab-Leiste füllen genau den Bildschirm (h-dvh), das Dokument selbst scrollt
        nie (style.css). Nur der Bereich des aktiven Tabs scrollt; Kopfzeile, Umschalter und Tab-Leiste bleiben
@@ -230,7 +264,26 @@ onBeforeUnmount(() => {
         <img draggable="false" src="/brand-dark.svg" alt="ResQDocs" class="brand-logo brand-logo-dark h-[45px] w-auto" />
       </div>
       <div class="flex flex-none items-center gap-1 px-2">
-        <!-- Einziger Knopf der Kopfzeile: Einführung und Anleitung (Buch im getönten Kreis). Verbindungs-Anzeige und
+        <!-- Fehler melden (Maintainer 2026-12-11): Käfer im selben getönten Kreis wie das Buch, links daneben, aus jedem
+             Tab erreichbar. Läuft das Fehlerprotokoll, trägt er einen Punkt (Stil wie die Erinnerung am Tab
+             Einstellungen), damit eine eingeschaltete Aufzeichnung nicht vergessen wird; der Name sagt es dem Screenreader. -->
+        <button
+          type="button"
+          class="relative grid min-h-11 min-w-11 shrink-0 cursor-pointer place-items-center rounded-full"
+          :aria-label="diagRecording ? BUG_REPORT_TEXT.buttonRecording : BUG_REPORT_TEXT.button"
+          :title="diagRecording ? BUG_REPORT_TEXT.buttonRecording : BUG_REPORT_TEXT.button"
+          data-header-bug
+          @click="openBugReport()"
+        >
+          <span class="grid size-8 place-items-center rounded-full bg-primary/15 text-primary" aria-hidden="true">
+            <!-- Heroicons bug-ant (wie das Buch: Heroicons book-open), Strichstärke 1.8 wie die übrigen Symbole. -->
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="size-[22px]">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 12.75c1.148 0 2.278.08 3.383.237 1.037.146 1.866.966 1.866 2.013 0 3.728-2.35 6.75-5.25 6.75S6.75 18.728 6.75 15c0-1.046.83-1.867 1.866-2.013A24.204 24.204 0 0 1 12 12.75Zm0 0c2.883 0 5.647.508 8.207 1.44a23.91 23.91 0 0 1-1.152 6.06M12 12.75c-2.883 0-5.647.508-8.208 1.44.125 2.104.52 4.136 1.153 6.06M12 12.75a2.25 2.25 0 0 0 2.248-2.354M12 12.75a2.25 2.25 0 0 1-2.248-2.354M12 8.25c.995 0 1.971-.08 2.922-.236.403-.066.74-.358.795-.762a3.778 3.778 0 0 0-.399-2.25M12 8.25c-.995 0-1.97-.08-2.922-.236-.402-.066-.74-.358-.795-.762a3.734 3.734 0 0 1 .4-2.253M12 8.25a2.25 2.25 0 0 0-2.248 2.146M12 8.25a2.25 2.25 0 0 1 2.248 2.146M8.683 5a6.032 6.032 0 0 1-1.155-1.002c.07-.63.27-1.222.574-1.747m.581 2.749A3.75 3.75 0 0 1 15.318 5m0 0c.427-.283.815-.62 1.155-.999a4.471 4.471 0 0 0-.575-1.752M4.921 6a24.048 24.048 0 0 0-.392 3.314c1.668.546 3.416.914 5.223 1.082M19.08 6c.205 1.08.337 2.187.392 3.314a23.882 23.882 0 0 1-5.223 1.082" />
+            </svg>
+          </span>
+          <span v-if="diagRecording" class="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-primary" aria-hidden="true" data-header-bug-dot></span>
+        </button>
+        <!-- Einführung und Anleitung (Buch im getönten Kreis). Verbindungs-Anzeige und
              Knopf-Text stehen hier nicht mehr: verbunden wird im Einsatz, der Text für den Knopf an der Bridge
              liegt unter Einstellungen > Bridge. 44-px-Tippfläche, der 32-px-Kreis ist nur die sichtbare Form. -->
         <button
@@ -292,14 +345,6 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- Bausteine: Karten-Listen (Snippets/Bloecke). Nutzt die Breite bis 110rem; die Sektionen zeigen
-           ihre Zeilen als Dichte-Grid (2->3->4 Spalten), die offene Edit-Karte spannt volle Breite. -->
-      <div v-show="activeTab === 'bausteine'" class="absolute inset-0 overflow-y-auto overscroll-y-contain px-4 pb-4 md:px-6 md:pb-6" data-tab-scroll="bausteine">
-        <div class="mx-auto pt-4 md:pt-6 w-full max-w-xl md:max-w-3xl lg:max-w-6xl xl:max-w-7xl 2xl:max-w-[110rem]">
-          <BausteineTab />
-        </div>
-      </div>
-
       <!-- Einstellungen -->
       <div v-show="activeTab === 'einstellungen'" class="absolute inset-0 overflow-y-auto overscroll-y-contain px-4 pb-4 md:px-6 md:pb-6" data-tab-scroll="einstellungen">
         <div class="mx-auto pt-4 md:pt-6 w-full max-w-xl md:max-w-3xl lg:max-w-4xl xl:max-w-5xl">
@@ -313,6 +358,8 @@ onBeforeUnmount(() => {
     <!-- Textfeld fuer den Knopf an der Bridge: einmal eingehaengt, von Kopfleiste, Bridge-Seite und Einsatz geoeffnet. -->
     <BridgeButtonTextDialog />
     <BridgeConnectDialog />
+    <!-- Fehler melden: Blatt über allen Tabs (Käfer in der Kopfzeile, Einstellungen > Fehlerberichte). -->
+    <BugReportSheet />
 
     <!-- Dock mit Icons: inline-SVGs (stroke), kein Icon-Font/CDN (Netzwerk-Policy).
          static: Teil der Hülle statt daisyUI-fixed am Fensterrand. z-10 wie die Kopfzeile: daisyUI setzt das Dock
@@ -326,12 +373,10 @@ onBeforeUnmount(() => {
         <TabIcon tab="vorlagen" class="size-5" />
         <span class="dock-label">Vorlagen</span>
       </button>
-      <button type="button" :class="{ 'dock-active text-primary': activeTab === 'bausteine' }" @click="selectTab('bausteine')">
-        <TabIcon tab="bausteine" class="size-5" />
-        <span class="dock-label">Bausteine</span>
-      </button>
-      <button type="button" :class="{ 'dock-active text-primary': activeTab === 'einstellungen' }" @click="selectTab('einstellungen')">
+      <button type="button" class="relative" :class="{ 'dock-active text-primary': activeTab === 'einstellungen' }" @click="selectTab('einstellungen')">
         <TabIcon tab="einstellungen" class="size-5" />
+        <!-- Erinnerung: Bridge-Einrichtung offen (Punkt wie die Seitenpunkte der Tour). -->
+        <span v-if="bridgeSetup.reminder.value" class="absolute left-[calc(50%+0.5rem)] top-1.5 h-2 w-2 rounded-full bg-primary" role="img" :aria-label="BRIDGE_SETUP_TEXT.dotLabel" data-bridge-setup-dot></span>
         <span class="dock-label">Einstellungen</span>
       </button>
     </nav>

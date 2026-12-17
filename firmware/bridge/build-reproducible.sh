@@ -18,7 +18,8 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-FQBN="rp2040:rp2040:rpipico2w:flash=4194304_1048576"   # Pico 2 W, OTA-Flash-Split
+# Pico 2 W, OTA-Flash-Split, IPv4 + Bluetooth (BLE-Weg zur App, ab arduino-pico 6.5.0 mit BLE-Bibliothek)
+FQBN="rp2040:rp2040:rpipico2w:flash=4194304_1048576,ipbtstack=ipv4btcble"
 OUT_DIR="${1:-$REPO_ROOT/firmware/bridge/build/bridge_s2}"
 BUILD_PATH="${2:-$REPO_ROOT/firmware/bridge/build/_bp}"
 

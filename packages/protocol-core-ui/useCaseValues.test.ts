@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { useCaseValues } from './useCaseValues.ts'
 
 // BEWAHREN: versehentliches Verlassen von ✎ (custom) darf getippten Freitext nicht loeschen.
@@ -122,4 +123,65 @@ test('Funktion mit UNO Reverse: EIN Schalter-Tipp oder erfasste Zeilen schalten 
   cv.reset()
   cv.setRows('fn', [{ name: 'ASS' }]) // z. B. ein Scan
   assert.equal(cv.getFunctionStatus('fn', node), 'confirmed')
+})
+
+test('toggleExcluded: eigener Text eines Lückentexts ruht mit und kommt unverändert zurück (an und ruhend)', () => {
+  const cv = useCaseValues()
+  for (const on of [true, false]) {
+    cv.reset()
+    const own = { text: 'Eigener Befund', on, basis: 'Airway: frei.', defaults: 1, open: 0 }
+    cv.setClozeOwn('c', null, own)
+    cv.toggleExcluded('c', null) // nicht erhoben
+    assert.deepEqual(cv.get('c'), { state: 'excluded', own })
+    cv.toggleExcluded('c', null) // wieder erhoben
+    assert.deepEqual(cv.get('c'), { state: 'confirmed', own })
+  }
+})
+
+test('setClozeOwn: behält „nicht erhoben“ und schreibt eine Eingabe des Anwenders (ohne auto)', () => {
+  const cv = useCaseValues()
+  cv.reset()
+  cv.setFill('c', { state: 'confirmed', auto: true })
+  cv.setClozeOwn('c', null, { text: 'x', on: true, basis: '', defaults: 0, open: 0 })
+  assert.equal((cv.get('c') as { auto?: true }).auto, undefined)
+  cv.toggleExcluded('c', null)
+  cv.setClozeOwn('c', null, { text: 'y', on: true, basis: '', defaults: 0, open: 0 })
+  assert.equal(cv.get('c').state, 'excluded')
+})
+
+test('Medikationsplan: Diabetes-Typ (Block „Zusatz“) übersteht Zeilen-, Status- und Freitext-Änderungen', () => {
+  const cv = useCaseValues()
+  cv.reset()
+  assert.equal(cv.getDiabetesTyp('m'), '', 'ohne Wahl: noch kein Typ')
+  cv.setRows('m', [{ name: 'Insulin', diabetes: 'insulin' }])
+  cv.setDiabetesTyp('m', 'typ1')
+  cv.setRows('m', [{ name: 'Insulin', diabetes: 'insulin' }, { name: 'ASS' }])
+  assert.equal(cv.getDiabetesTyp('m'), 'typ1')
+  cv.setFunctionStatus('m', 'excluded')
+  assert.equal(cv.getDiabetesTyp('m'), 'typ1')
+  cv.setFunctionText('m', 'Text')
+  assert.equal(cv.getDiabetesTyp('m'), 'typ1')
+  cv.setFunctionStatus('m', 'confirmed')
+  assert.equal(cv.getDiabetesTyp('m'), 'typ1')
+  assert.equal(cv.getRows('m').length, 2)
+  cv.setDiabetesTyp('m', '')
+  assert.equal('diabetesTyp' in cv.get('m'), false, 'ohne Wahl steht nichts im Wert')
+  assert.equal(cv.getRows('m').length, 2, 'Zeilen bleiben')
+  // „Typ offen“ ausdrücklich gewählt bestätigt den Diabetes-Vorschlag und bleibt wie jeder Typ stehen
+  cv.setDiabetesTyp('m', 'offen')
+  cv.setRows('m', [{ name: 'Metformin', diabetes: 'antidiabetikum' }])
+  assert.equal(cv.getDiabetesTyp('m'), 'offen')
+})
+
+test('Medikationsplan: erneutes Antippen des gewählten Diabetes-Typs nimmt die Wahl zurück (Label „Diabetes“)', () => {
+  const labels = readFileSync(new URL('./components/functions/ZusatzLabels.vue', import.meta.url), 'utf8')
+  assert.match(labels, /<ChoiceChips label="Typ"[^>]*@update:model-value="waehleTyp"/)
+  assert.match(labels, /emit\('update:diabetesTyp', diabetesTypNachAntippen\(props\.diabetesTyp, typ\)\)/)
+  const cv = useCaseValues()
+  cv.reset()
+  cv.setRows('m', [{ name: 'Metformin', diabetes: 'antidiabetikum' }])
+  cv.setDiabetesTyp('m', 'typ2')
+  cv.setDiabetesTyp('m', '') // was MedplanFunction bei zurückgenommener Wahl setzt
+  assert.equal(cv.getDiabetesTyp('m'), '')
+  assert.equal('diabetesTyp' in cv.get('m'), false, 'Zustand wie vor der Wahl')
 })

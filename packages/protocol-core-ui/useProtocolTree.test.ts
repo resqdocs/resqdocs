@@ -34,6 +34,19 @@ test('insertSnippet: Snippet als Feld-Vorgabe (default=text, showTitle=false), i
   assert.ok(ml.type === 'field' && ml.multiline === true)
 })
 
+test('insertSnippet mit Lücken: Lückentext-Abschnitt mit dem Titel der Textvorlage, Kennungen kollisionsfrei', () => {
+  const tree = useProtocolTree()
+  const rootId = tree.root.value.id
+  const node = tree.insertSnippet(rootId, 'Über {{Grund}} aufgeklärt: {{ja|nein}}', 'Aufklärung')
+  if (node.type !== 'container') throw new Error('mit Lücken muss ein Abschnitt entstehen')
+  assert.equal(node.title, 'Aufklärung')
+  assert.deepEqual(node.children.map((c) => c.title), ['Grund', 'Auswahl 1'])
+  assert.ok(node.cloze && node.cloze.parts.length === 4)
+  const ids = collectIds(tree.root.value)
+  assert.equal(ids.length, new Set(ids).size)
+  assert.ok(findNode(tree.root.value, node.id))
+})
+
 test('insertBlock: verschachtelter Block kollisionsfrei re-IDt, Quelle unveraendert, zwei Inserts disjunkt', () => {
   const tree = useProtocolTree()
   const rootId = tree.root.value.id

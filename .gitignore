@@ -68,3 +68,4 @@ apps/pico-pwa/ios/App/fastlane/README.md
 # Python-Bytecode der Helferskripte
 __pycache__/
 *.pyc
+

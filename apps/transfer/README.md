@@ -29,6 +29,26 @@ Klartext, nie den Schlüssel, nie den Vorlagentyp. Node + eingebautes `node:sqli
   ein angetippter Transfer-Link direkt die App öffnet (iOS Universal Links, Android App Links). Nur
   vorhanden, wenn konfiguriert (siehe unten), sonst `404`.
 
+## Fehlerberichte
+`POST /v1/report` nimmt einen in der App verschlüsselten Fehlerbericht an (Verfahren und Umschlag:
+`packages/shared/bugReportCrypto.ts`, ECDH P-256 / HKDF-SHA256 / AES-256-GCM, Klartext vorher gzip). Der Dienst
+prüft nur die Form des Umschlags (`v`, `alg`, base64-Längen: `epk` 65 Byte, `salt` 16, `iv` 12, `ct` höchstens
+480 KB) und hat keinen Schlüssel.
+
+- Anfrage: `Content-Type: application/json`, Body höchstens 512 KB. → `201 {id}` (12 Zeichen). `400` ungültig,
+  `403` fremde Herkunft, `413` zu groß, `415` anderer Content-Type, `429` Grenze erreicht, `507` Speicher voll.
+- Gespeichert wird je Bericht nur `{received, envelope}` als Datei `<id>.json` unter `TRANSFER_REPORTS_DIR`
+  (Standard: Ordner `reports` neben `TRANSFER_DB`, also `/data/reports`). Keine IP, kein User-Agent, keine
+  Kopfzeilen; fremde Felder im Umschlag werden verworfen.
+- Kein Lese-Endpunkt. Abgeholt wird direkt aus dem Datenverzeichnis, entschlüsselt nur beim Empfänger.
+- Aufbewahrung 90 Tage (`TRANSFER_REPORTS_DAYS`), gelöscht im 60-s-Zyklus. Grenzen: 200 neue Berichte in 24 Stunden
+  (`TRANSFER_REPORTS_PER_DAY`), 2000 Dateien (`TRANSFER_REPORTS_MAX_FILES`), 100 MB (`TRANSFER_REPORTS_MAX_BYTES`),
+  je Anschluss 5 Berichte in 10 Minuten (mit `TRUSTED_PROXY`, siehe Deploy; ohne gilt die Grenze für alle zusammen).
+  Vor jedem Schreiben prüft der Dienst den freien Platz des Datenträgers (`statfs`): Blieben danach weniger als 1 GB
+  frei (`TRANSFER_REPORTS_MIN_FREE_BYTES`), antwortet er mit `507`.
+- CORS nur für die App-Herkünfte `capacitor://localhost`, `https://localhost`, `http://localhost`; Anfragen ohne
+  `Origin` (kein Browser) sind erlaubt.
+
 ## Link direkt in der App öffnen
 Zugeordnet wird nur die Wurzel mit Fragment (`/#<id>.<key>`), also genau die Form eines Transfer-Links.
 Die App ruft den Inhalt erst nach einer Bestätigung ab; ein Link mit „1× lesen" wird durch das Öffnen
@@ -69,9 +89,9 @@ Der Dienst läuft als eigener Container auf einem freien Port hinter einem Rever
 IP-Anonymisierung), `client_max_body_size 1m`, **`limit_req_zone` UND `limit_conn` pro IP** (der In-App-
 Limiter zählt Requests/Minute, nicht Gleichzeitigkeit — `limit_conn` schließt die Lücke am Proxy). **Der
 In-App-Rate-Limiter greift PER-IP** auf die echte Client-IP: `TRUSTED_PROXY` = Socket-Adresse des
-Reverse-Proxys setzen — dann wird `X-Real-IP` (bevorzugt) bzw. der letzte `X-Forwarded-For`-Hop als
-Client-IP geglaubt, von jedem anderen Peer NIE (Spoofing-Schutz). Setze am Proxy `X-Real-IP $remote_addr`
-(oder `X-Forwarded-For $proxy_add_x_forwarded_for` — nicht das Client-XFF verbatim durchreichen). Ohne
+Reverse-Proxys setzen — dann wird ausschließlich `X-Real-IP` als Client-IP geglaubt, von jedem anderen Peer
+NIE (Spoofing-Schutz). `X-Forwarded-For` wird nie gelesen (kann vom Client mitgelieferte Werte enthalten).
+Setze am Proxy `X-Real-IP $remote_addr` (überschreibt Client-Werte). Ohne
 `TRUSTED_PROXY` limitiert er pro Verbindungs-Peer (hinter Proxy = Proxy-IP = global). Abschaltbar mit `RATE_LIMIT=off`. Der Dienst
 beendet langsame/hängende Requests selbst (headers/request-Timeout gegen Slowloris) und deckelt Speicher/PIDs/
 CPU im Container — Missbrauchsresistenz hängt NICHT allein an der Proxy-Konfig. Kapazität via

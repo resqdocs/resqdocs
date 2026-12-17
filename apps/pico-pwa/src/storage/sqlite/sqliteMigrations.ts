@@ -7,6 +7,7 @@
 //
 // Quelle: https://sqlite.org/pragma.html#pragma_user_version
 import type { SqlClient } from './sqlClient'
+import { stripLegacySingleDefaultEmptyJson } from '@resqdocs/protocol-core/legacyDefaultEmpty'
 
 export const LIBRARY_PROTOCOLS_TABLE = 'library_protocols'
 export const LIBRARY_BLOCKS_TABLE = 'library_blocks'
@@ -18,6 +19,35 @@ export const REWORK_BLOCKS_TABLE = 'rework_blocks'
 export interface Migration {
   version: number
   statements: string[]
+  /** Schritt in Code nach den Statements; `from` ist die user_version vor diesem Lauf (0 = neue Installation). */
+  apply?: (client: SqlClient, from: number) => Promise<void>
+}
+
+/** Letzte Schema-Version von 2.5.0: Eine Datenbank, die darunter liegt, kommt von einer 2.x-App. */
+export const LAST_VERSION_2_X = 10
+
+/**
+ * Vorlagen und Protokollbausteine aus 2.x: `defaultEmpty` an einer Einzelauswahl war dort ohne Wirkung und wirkt
+ * seit 3.0.0 (legacyDefaultEmpty.ts). Die Angabe wird einmal entfernt, damit nichts nach dem Update anders startet.
+ * Nur beim Übergang von 2.x (from <= LAST_VERSION_2_X): Wer eine 3.0.0 vor diesem Schritt hatte, hat sie bewusst gesetzt.
+ * SELECT vor den Schreibvorgängen (das native Plugin verträgt kein query() in einer offenen Transaktion).
+ */
+export async function stripLegacyDefaultEmpty(client: SqlClient): Promise<number> {
+  let changed = 0
+  for (const [table, col, cols] of [
+    [REWORK_PROTOCOLS_TABLE, 'protocol_json', ['id', 'title', 'protocol_json', 'created_at', 'updated_at', 'order_index']],
+    [REWORK_BLOCKS_TABLE, 'block_json', ['id', 'title', 'block_json', 'created_at', 'updated_at']],
+  ] as const) {
+    const rows = await client.query(`SELECT ${cols.join(', ')} FROM ${table}`)
+    for (const row of rows) {
+      const json = typeof row[col] === 'string' ? stripLegacySingleDefaultEmptyJson(row[col] as string) : null
+      if (json === null) continue
+      const values = cols.map((c) => (c === col ? json : c === 'order_index' ? (Number(row[c]) || 0) : (row[c] ?? '')))
+      await client.run(`INSERT OR REPLACE INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, values)
+      changed++
+    }
+  }
+  return changed
 }
 
 export const MIGRATIONS: Migration[] = [
@@ -174,6 +204,51 @@ export const MIGRATIONS: Migration[] = [
       `INSERT INTO pzn_tri(rowid, wirkstoff, label) SELECT rowid, wirkstoff, label FROM pzn_entries WHERE (SELECT count(*) FROM pzn_tri) = 0;`,
     ],
   },
+  {
+    // PZN-Bibliothek: Zusatz im Medikationsplan als zwei EIGENE Felder (nicht die Kategorie, Maintainer 2026-12-08).
+    // Additiv via ALTER wie v8 (staerke): bestehende Zeilen bekommen '' = nein, nichts muss neu eingegeben werden.
+    // Feste Werte (pznLibrary.ts sanitisiert vor jedem Write). Ohne FTS-Anpassung: die Suche braucht sie nicht.
+    // Je ein Statement, einzeilig (Android-Splitter); doppelter Lauf über den duplicate-column-Guard abgesichert.
+    version: 11,
+    statements: [
+      `ALTER TABLE pzn_entries ADD COLUMN blutverduennung TEXT NOT NULL DEFAULT '';`,
+      `ALTER TABLE pzn_entries ADD COLUMN diabetes TEXT NOT NULL DEFAULT '';`,
+    ],
+  },
+  {
+    // 3.0.0: Altbestand aus 2.x bereinigen (stripLegacyDefaultEmpty). Kein Schema, nur Daten; läuft nur, wenn die
+    // Datenbank von v10 oder älter kommt, also von einer 2.x-App (Review 2026-12-12, Maintainer: „muss sauber
+    // nachgezogen werden“).
+    version: 12,
+    statements: [],
+    apply: async (client, from) => {
+      if (from <= LAST_VERSION_2_X) await stripLegacyDefaultEmpty(client)
+    },
+  },
+  {
+    // Datenstand-Zähler. Jede Änderung an den
+    // Tabellen, die in eine Sicherung gehen, zählt `data_rev.rev` hoch, per Trigger in der Datenbank selbst: Auch
+    // Wiederherstellung, Import und künftige Migrationen zählen mit, ohne dass Code daran denken muss. Sicherung und
+    // Cloud-Abgleich laden bei gleichem Stand nichts (sonst las jede Sicherung die ganze PZN-Bibliothek). Nur Zusätze;
+    // ältere App-Versionen stört das nicht. Trigger einzeilig (Android-Splitter, Wächter in sqliteLibraryRepository.test.ts).
+    version: 13,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS data_rev (id INTEGER PRIMARY KEY CHECK (id = 1), rev INTEGER NOT NULL);`,
+      `INSERT OR IGNORE INTO data_rev (id, rev) VALUES (1, 0);`,
+      `CREATE TRIGGER IF NOT EXISTS data_rev_rework_protocols_ai AFTER INSERT ON rework_protocols BEGIN UPDATE data_rev SET rev = rev + 1 WHERE id = 1; END;`,
+      `CREATE TRIGGER IF NOT EXISTS data_rev_rework_protocols_au AFTER UPDATE ON rework_protocols BEGIN UPDATE data_rev SET rev = rev + 1 WHERE id = 1; END;`,
+      `CREATE TRIGGER IF NOT EXISTS data_rev_rework_protocols_ad AFTER DELETE ON rework_protocols BEGIN UPDATE data_rev SET rev = rev + 1 WHERE id = 1; END;`,
+      `CREATE TRIGGER IF NOT EXISTS data_rev_rework_blocks_ai AFTER INSERT ON rework_blocks BEGIN UPDATE data_rev SET rev = rev + 1 WHERE id = 1; END;`,
+      `CREATE TRIGGER IF NOT EXISTS data_rev_rework_blocks_au AFTER UPDATE ON rework_blocks BEGIN UPDATE data_rev SET rev = rev + 1 WHERE id = 1; END;`,
+      `CREATE TRIGGER IF NOT EXISTS data_rev_rework_blocks_ad AFTER DELETE ON rework_blocks BEGIN UPDATE data_rev SET rev = rev + 1 WHERE id = 1; END;`,
+      `CREATE TRIGGER IF NOT EXISTS data_rev_library_snippets_ai AFTER INSERT ON library_snippets BEGIN UPDATE data_rev SET rev = rev + 1 WHERE id = 1; END;`,
+      `CREATE TRIGGER IF NOT EXISTS data_rev_library_snippets_au AFTER UPDATE ON library_snippets BEGIN UPDATE data_rev SET rev = rev + 1 WHERE id = 1; END;`,
+      `CREATE TRIGGER IF NOT EXISTS data_rev_library_snippets_ad AFTER DELETE ON library_snippets BEGIN UPDATE data_rev SET rev = rev + 1 WHERE id = 1; END;`,
+      `CREATE TRIGGER IF NOT EXISTS data_rev_pzn_entries_ai AFTER INSERT ON pzn_entries BEGIN UPDATE data_rev SET rev = rev + 1 WHERE id = 1; END;`,
+      `CREATE TRIGGER IF NOT EXISTS data_rev_pzn_entries_au AFTER UPDATE ON pzn_entries BEGIN UPDATE data_rev SET rev = rev + 1 WHERE id = 1; END;`,
+      `CREATE TRIGGER IF NOT EXISTS data_rev_pzn_entries_ad AFTER DELETE ON pzn_entries BEGIN UPDATE data_rev SET rev = rev + 1 WHERE id = 1; END;`,
+    ],
+  },
 ]
 
 /** Höchste definierte Schema-Version. */
@@ -191,7 +266,8 @@ export async function getUserVersion(client: SqlClient): Promise<number> {
  * user_version). Meldet Fehler klar. Gibt die erreichte Version zurück.
  */
 export async function runMigrations(client: SqlClient): Promise<number> {
-  let current = await getUserVersion(client)
+  const from = await getUserVersion(client)
+  let current = from
   for (const migration of MIGRATIONS) {
     if (migration.version <= current) continue
     try {
@@ -205,6 +281,7 @@ export async function runMigrations(client: SqlClient): Promise<number> {
           throw err
         }
       }
+      if (migration.apply) await migration.apply(client, from)
       // PRAGMA akzeptiert keine gebundenen Parameter → Version ist eine feste Zahl.
       await client.execute(`PRAGMA user_version = ${migration.version}`)
     } catch (err) {

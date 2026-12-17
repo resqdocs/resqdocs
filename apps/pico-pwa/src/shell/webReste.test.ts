@@ -68,8 +68,8 @@ test('kein Datei-Feld im Browser-Stil: ein Knopf öffnet die Dateiauswahl, wie b
 
 test('keine Entwicklerwörter in der Oberfläche: benannt wird, was es ist', () => {
   const sichtbar = (f: string): string => read(f).replace(/<!--[\s\S]*?-->/g, '').replace(/<script[\s\S]*?<\/script>/g, '')
-  const device = sichtbar('src/components/settings/DeviceSection.vue')
-  assert.match(device, /<span class="label-text mb-1">Adresse der Bridge<\/span>/)
+  const device = sichtbar('src/components/settings/bridge/BridgeAdvanced.vue')
+  assert.match(device, /<span class="label-text mb-1 block">Adresse der Bridge<\/span>/)
   assert.match(device, /aria-label="Adresse der Bridge"/)
   assert.doesNotMatch(device, /Base-URL/)
   const scanner = read('src/components/settings/ScannerSection.vue')

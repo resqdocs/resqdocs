@@ -18,7 +18,7 @@ const DEFAULT_ROOT = fileURLToPath(new URL('..', import.meta.url))
 // @ = apps/pico-pwa/src, @resqdocs/protocol-core = packages/shared,
 // @resqdocs/protocol-core-ui = packages/protocol-core-ui, @protocols = protocols — PLUS public/, das Vite
 // unverändert nach dist/ kopiert (Logos/Icons/Favicon sind echte Bundle-Inputs).
-const DIRS = ['apps/pico-pwa/src', 'apps/pico-pwa/public', 'packages/shared', 'packages/protocol-core-ui', 'protocols']
+const DIRS = ['apps/pico-pwa/src', 'apps/pico-pwa/public', 'apps/pico-pwa/licenses', 'packages/shared', 'packages/protocol-core-ui', 'protocols']
 
 // Build-bestimmende Einzeldateien. package-lock.json mit drin: Dependency-Drift ohne package.json-Edit
 // (npm-Auflösung im Semver-Range) würde das Bundle ändern -> muss den Hash bewegen.

@@ -21,12 +21,12 @@ export interface Capability {
 
 export const CAPABILITIES: Capability[] = [
   // --- Vorlagen-Ebene ---
-  { id: 'vorlage-neu', label: 'Neue Vorlage', app: true, online: true, appAnchor: /tree\.addProtocol\(/, onlineAnchor: /tree\.addProtocol\(/ },
-  { id: 'vorlage-duplizieren', label: 'Vorlage duplizieren', app: true, online: true, appAnchor: /tree\.duplicate\(/, onlineAnchor: /tree\.duplicate\(/ },
-  { id: 'vorlage-umbenennen', label: 'Vorlage umbenennen', app: true, online: true, appAnchor: /tree\.rename\(/, onlineAnchor: /tree\.rename\(/ },
-  { id: 'vorlage-loeschen', label: 'Vorlage löschen', app: true, online: true, appAnchor: /tree\.removeProtocol\(/, onlineAnchor: /tree\.removeProtocol\(/ },
-  { id: 'vorlage-reihenfolge', label: 'Reihenfolge der Vorlagen', app: true, online: true, appAnchor: /tree\.moveProtocol\(/, onlineAnchor: /tree\.moveProtocol\(/ },
-  { id: 'export-mehrere', label: 'Eine oder mehrere Vorlagen exportieren', app: true, online: true, appAnchor: /exportTemplates\(/, onlineAnchor: /exportTemplates\(/ },
+  { id: 'vorlage-neu', label: 'Neue Protokollvorlage', app: true, online: true, appAnchor: /tree\.addProtocol\(/, onlineAnchor: /tree\.addProtocol\(/ },
+  { id: 'vorlage-duplizieren', label: 'Protokollvorlage duplizieren', app: true, online: true, appAnchor: /tree\.duplicate\(/, onlineAnchor: /tree\.duplicate\(/ },
+  { id: 'vorlage-umbenennen', label: 'Protokollvorlage umbenennen', app: true, online: true, appAnchor: /tree\.rename\(/, onlineAnchor: /tree\.rename\(/ },
+  { id: 'vorlage-loeschen', label: 'Protokollvorlage löschen', app: true, online: true, appAnchor: /tree\.removeProtocol\(/, onlineAnchor: /tree\.removeProtocol\(/ },
+  { id: 'vorlage-reihenfolge', label: 'Reihenfolge der Protokollvorlagen', app: true, online: true, appAnchor: /tree\.moveProtocol\(/, onlineAnchor: /tree\.moveProtocol\(/ },
+  { id: 'export-mehrere', label: 'Eine oder mehrere Protokollvorlagen exportieren', app: true, online: true, appAnchor: /exportTemplates\(/, onlineAnchor: /exportTemplates\(/ },
   { id: 'teilen-link', label: 'Teilen per verschlüsseltem Link', app: true, online: true, appAnchor: /shareTransfer\(/, onlineAnchor: /shareTransfer\(/ },
   { id: 'teilen-qr', label: 'QR-Code zum Link anzeigen', app: true, online: true, appAnchor: /<QrCode\b/, onlineAnchor: /<QrCode\b/ },
   { id: 'empfangen-link', label: 'Empfangen per Link', app: true, online: true, appAnchor: /openTransfer\(/, onlineAnchor: /openTransfer\(/ },
@@ -35,8 +35,8 @@ export const CAPABILITIES: Capability[] = [
     appAnchor: /qrScanOpen/, onlineAnchor: /qrScanOpen|CodeScanOverlay/,
     reason: 'Kamera-Scan gibt es nur in der App; im Browser wird der Link eingefügt.',
   },
-  { id: 'import-auswahl', label: 'Import mit Auswahl, Name und Überschreiben/neu (auch Abschnitte und Textbausteine einer Sammlung)', app: true, online: true, appAnchor: /<ImportCollectionPick\b/, onlineAnchor: /<ImportCollectionPick\b/ },
-  { id: 'teilen-mit-bausteinen', label: 'Teilen und Exportieren mit gespeicherten Abschnitten und Textbausteinen', app: true, online: true, appAnchor: /<ShareExtrasPick\b/, onlineAnchor: /<ShareExtrasPick\b/ },
+  { id: 'import-auswahl', label: 'Import mit Auswahl, Name und Überschreiben/neu (auch Abschnitte und Textvorlagen einer Sammlung)', app: true, online: true, appAnchor: /<ImportCollectionPick\b/, onlineAnchor: /<ImportCollectionPick\b/ },
+  { id: 'teilen-mit-bausteinen', label: 'Teilen und Exportieren mit Protokollbausteinen und Textvorlagen', app: true, online: true, appAnchor: /<SharePick\b/, onlineAnchor: /<SharePick\b/ },
   // Optionen-Editor (OptionsDialog in den gemeinsamen Eigenschaften): Übernehmen braucht die Ein-Schritt-Änderung des Hosts.
   { id: 'optionen-bearbeiten', label: 'Optionen einer Auswahl bearbeiten (Tabelle bzw. Vollbild-Liste), Umbenennen zieht Verweise nach', app: true, online: true, appAnchor: /transform\(fn\) \{/, onlineAnchor: /transform\(fn\) \{/ },
   {
@@ -53,10 +53,10 @@ export const CAPABILITIES: Capability[] = [
   // --- Bauen ---
   { id: 'eigenschaften', label: 'Eigenschaften-Panel (gemeinsame Komponente)', app: true, online: true, appAnchor: /<ContainerProperties\b/, onlineAnchor: /<ContainerProperties\b/ },
   { id: 'funktionen-einfuegen', label: 'Alle Funktionen einfügen (eine Liste)', app: true, online: true, appAnchor: /FUNCTION_KINDS/, onlineAnchor: /FUNCTION_KINDS/ },
-  { id: 'abschnitt-gespeichert', label: 'Gespeicherten Abschnitt einfügen', app: true, online: true, appAnchor: /insertBlock\(/, onlineAnchor: /insertBlock\(/ },
-  { id: 'textbaustein-einfuegen', label: 'Textbaustein einfügen (gemeinsame Auswahl)', app: true, online: true, appAnchor: /provide\(snippetPickerKey/, onlineAnchor: /provide\(snippetPickerKey/ },
-  { id: 'textbausteine-verwalten', label: 'Textbausteine anlegen, bearbeiten, teilen, löschen', app: true, online: true, appAnchor: /<SnippetLibrarySection\b/, onlineAnchor: /<SnippetLibraryPanel\b/ },
-  { id: 'textbaustein-import', label: 'Textbaustein importieren', app: true, online: true, appAnchor: /addSnippetFrom\(/, onlineAnchor: /snippets\.add\(r\.snippet/ },
+  { id: 'abschnitt-gespeichert', label: 'Protokollbaustein einfügen', app: true, online: true, appAnchor: /insertBlock\(/, onlineAnchor: /insertBlock\(/ },
+  { id: 'textbaustein-einfuegen', label: 'Textvorlage einfügen (gemeinsame Auswahl)', app: true, online: true, appAnchor: /provide\(snippetPickerKey/, onlineAnchor: /provide\(snippetPickerKey/ },
+  { id: 'textbausteine-verwalten', label: 'Textvorlagen anlegen, bearbeiten, teilen, löschen', app: true, online: true, appAnchor: /<SnippetLibrarySection\b/, onlineAnchor: /<SnippetLibraryPanel\b/ },
+  { id: 'textbaustein-import', label: 'Textvorlage importieren', app: true, online: true, appAnchor: /addSnippetFrom\(/, onlineAnchor: /snippets\.add\(r\.snippet/ },
   { id: 'element-duplizieren', label: 'Element duplizieren', app: true, online: true, appAnchor: /duplicateNode\(/, onlineAnchor: /duplicateNode\(/ },
   { id: 'rueckgaengig', label: 'Rückgängig / Wiederholen beim Bauen (gemeinsamer Verlauf)', app: true, online: true, appAnchor: /useTreeHistory\(/, onlineAnchor: /useTreeHistory\(/ },
   {

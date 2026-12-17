@@ -240,7 +240,7 @@ async function applyEnvelope(envelope: BackupEnvelope, mode: 'merge' | 'replace'
   if (cloudEnabled.value) await cloudSyncNow()
   await refreshHistory()
   status.value = 'saved'
-  lastMessage.value = `${verb}: +${counts.protocols} Vorlagen · +${counts.blocks} gespeicherte Abschnitte · +${counts.snippets} Textbausteine · +${counts.pzn} PZN`
+  lastMessage.value = `${verb}: +${counts.protocols} Protokollvorlagen · +${counts.blocks} Protokollbausteine · +${counts.snippets} Textvorlagen · +${counts.pzn} PZN`
   setTimeout(() => {
     if (status.value === 'saved') status.value = 'idle'
   }, 2500)
@@ -338,26 +338,64 @@ async function exportSnapshot(name: string): Promise<boolean> {
 }
 
 /** Cloud-Sync: eigenen Stand hochladen (gerätescoped, Dedup, eigene Rotation) + Cloud-Liste holen. */
+// Letzter erfolgreicher Cloud-Abgleich: Datenstand (data_rev) mit Hash und Summe. Gleicher Stand -> nichts laden.
+const LAST_CLOUD_KEY = 'resqdocs.backup.lastCloudRev'
+async function readLastCloud(): Promise<{ rev: number; hash: string; total: number } | null> {
+  try {
+    const v = JSON.parse((await Preferences.get({ key: LAST_CLOUD_KEY })).value ?? 'null') as { rev?: unknown; hash?: unknown; total?: unknown } | null
+    return v && typeof v.rev === 'number' && typeof v.hash === 'string' && typeof v.total === 'number' ? { rev: v.rev, hash: v.hash, total: v.total } : null
+  } catch {
+    return null
+  }
+}
+async function writeLastCloud(v: { rev: number; hash: string; total: number }): Promise<void> {
+  try {
+    await Preferences.set({ key: LAST_CLOUD_KEY, value: JSON.stringify(v) })
+  } catch {
+    /* dann wird beim nächsten Mal eben geladen */
+  }
+}
+
 async function cloudSyncNow(): Promise<void> {
   if (!native() || !cloudSupported || !cloudEnabled.value) return
   if (cloudInflight) return cloudInflight
   const run = (async (): Promise<void> => {
   status.value = 'saving'
   let currentHash12: string | null = null // 12-Zeichen-Fragment des aktuellen Stands (Cloud-Namen kodieren 12)
+  let cloudRev: number | null = null
+  let cloudHashFull = ''
+  let cloudTotal = 0
   try {
     const av = useAppVersion()
     const src = createAppBackupDataSource({ version: av.version.value, build: av.build.value ?? undefined })
     if (src.degradedReason() == null) {
-      const [protocols, blocks, snippets, pzn] = await Promise.all([src.loadProtocols(), src.loadBlocks(), src.loadSnippets(), src.loadPzn()])
-      const env = buildBackup({ protocols, blocks, snippets, pzn, app: src.appInfo(), createdAt: new Date().toISOString() })
-      const total = env.counts.protocols + env.counts.blocks + env.counts.snippets + env.counts.pzn
-      const hash = await sha256Hex(`${JSON.stringify(env.sections)}|${JSON.stringify(env.pzn)}`)
+      const loadEnv = async () => {
+        const [protocols, blocks, snippets, pzn] = await Promise.all([src.loadProtocols(), src.loadBlocks(), src.loadSnippets(), src.loadPzn()])
+        return buildBackup({ protocols, blocks, snippets, pzn, app: src.appInfo(), createdAt: new Date().toISOString() })
+      }
+      // Datenstand wie beim letzten erfolgreichen Abgleich: Hash und Summe von damals nehmen, nichts laden.
+      // Geladen wird nur noch, wenn sich etwas geändert hat oder die Cloud den Stand nicht mehr hat.
+      cloudRev = (await src.dataRev?.()) ?? null
+      const last = cloudRev != null ? await readLastCloud() : null
+      let env: Awaited<ReturnType<typeof loadEnv>> | null = null
+      let hash: string
+      let total: number
+      if (last && last.rev === cloudRev) {
+        hash = last.hash
+        total = last.total
+      } else {
+        env = await loadEnv()
+        total = env.counts.protocols + env.counts.blocks + env.counts.snippets + env.counts.pzn
+        hash = await sha256Hex(`${JSON.stringify(env.sections)}|${JSON.stringify(env.pzn)}`)
+      }
       currentHash12 = hash.slice(0, 12)
+      cloudHashFull = hash
+      cloudTotal = total
       const id = await deviceId()
       const files = await cloudStore.list()
       const plan = planCloudSync(files, id, { createdAt: Date.now(), total, hash }, rotationFor(settings.value))
       if (plan.upload) {
-        await cloudStore.put(plan.name, JSON.stringify(env))
+        await cloudStore.put(plan.name, JSON.stringify(env ?? (await loadEnv())))
       }
       // Ausgemusterte EIGENE Staende loeschen - nach einem Upload die der Rotation, ohne Upload nur die
       // ueber der Altersgrenze (planCloudSync liefert sonst eine leere Liste).
@@ -370,7 +408,11 @@ async function cloudSyncNow(): Promise<void> {
     await Preferences.set({ key: LAST_SYNC_KEY, value: String(lastCloudSync.value) })
     // Cloud gilt erst als „aktuell", wenn der eben berechnete Stand wirklich in der Cloud-Liste steht.
     // (Bei degradierter Bibliothek bleibt currentHash12 null -> dirty unangetastet, nichts fälschlich als synchron markiert.)
-    if (currentHash12 != null) await setCloudDirty(!cloudHashes.value.has(currentHash12))
+    if (currentHash12 != null) {
+      const current = cloudHashes.value.has(currentHash12)
+      await setCloudDirty(!current)
+      if (current && cloudRev != null && cloudHashFull) await writeLastCloud({ rev: cloudRev, hash: cloudHashFull, total: cloudTotal })
+    }
     status.value = 'saved'
     lastMessage.value = 'Cloud synchronisiert.'
     setTimeout(() => {
@@ -435,6 +477,7 @@ async function disableCloud(): Promise<void> {
   await Preferences.set({ key: CLOUD_KEY, value: '0' })
   await Preferences.remove({ key: HASHES_KEY })
   await Preferences.remove({ key: LAST_SYNC_KEY })
+  await Preferences.remove({ key: LAST_CLOUD_KEY })
 }
 
 /** Aus einem Cloud-Stand wiederherstellen (wie restore(): Pflicht-Sicherheits-Snapshot + Live-Reload). */

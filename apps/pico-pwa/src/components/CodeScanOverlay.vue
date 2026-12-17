@@ -8,6 +8,8 @@ import { effectiveScannerMode } from '@/medplan/scannerMode'
 import { useRearCamera } from '@/medplan/useRearCamera'
 import { nativeScannerAvailable, scanNative } from '@/medplan/nativeScanner'
 import { normalizeScanFormat, type ScanProfile, type ScanResult } from '@/medplan/scanProfiles'
+import { withScanZoom } from '@/medplan/scanZoom'
+import { diagLog } from '@/diagnostics/diag'
 
 /**
  * DAS Kamera-Overlay der App - ein Pfad fuer alle Scans, keine getrennten Kamera-Pfade je Anwendungsfall.
@@ -135,9 +137,28 @@ function finish(result: ScanResult): void {
   emit('decoded', result)
 }
 
-/** Nativer Scanner (eigene Activity/ViewController). Technische Angaben nur, wenn in den Einstellungen gewuenscht. */
+/**
+ * Nativer Scanner (eigene Activity/ViewController). Technische Angaben nur, wenn in den Einstellungen gewuenscht.
+ * Zoom: Der zuletzt selbst eingestellte Zoom dieser Scan-Art geht mit (der Scanner setzt ihn sofort, ohne Start-Zoom);
+ * hat der Nutzer diesmal selbst gezoomt, merkt sich die App den neuen Wert in den Einstellungen (scanZoom.ts).
+ */
 async function runNative(): Promise<void> {
-  const r = await scanNative(props.profile, { showDiagnostics: storage.settings.scannerDiagnostics, multi: props.multi })
+  const started = Date.now()
+  const rememberedZoom = storage.settings.scannerZoom[props.profile.id]
+  const r = await scanNative(props.profile, { showDiagnostics: storage.settings.scannerDiagnostics, multi: props.multi, rememberedZoom })
+  // Abgeloest (ein neuer Tipp hat dieses Overlay neu eingehaengt) oder schon geschlossen: die spaete Antwort verwerfen.
+  if (disposed || r.status === 'superseded') return
+  // Selbst eingestellter Zoom gilt ab jetzt fuer diese Scan-Art (auch nach einem Neustart der App).
+  const userZoom = r.status === 'found' || r.status === 'cancelled' ? r.userZoom : undefined
+  if (userZoom !== undefined) void storage.saveSettings({ scannerZoom: withScanZoom(storage.settings.scannerZoom, props.profile.id, userZoom) })
+  // Fehlerprotokoll (nur wenn eingeschaltet): Ergebnis-Art, Code-Format, Anzahl, Dauer. Nie der gelesene Inhalt.
+  diagLog('scan', 'native', {
+    result: r.status,
+    format: r.status === 'found' ? r.format : '',
+    items: r.status === 'found' ? (r.items?.length ?? 1) : 0,
+    multi: !!props.multi,
+    ms: Date.now() - started,
+  }, { lvl: r.status === 'error' ? 'warn' : 'info' })
   if (props.multi && (r.status === 'found' || r.status === 'cancelled') && typeof r.multiOn === 'boolean') emit('multiOn', r.multiOn)
   if (r.status === 'found' && props.multi) {
     // Mit Schalter: alle erfassten Codes auf einmal, auch wenn es nur einer ist (der Bildschirm ist schon geschlossen).
@@ -254,7 +275,16 @@ async function toggleTorch(): Promise<void> {
   }
 }
 
-onMounted(() => void startScanner())
+// Liegt das Overlay in einem daisyUI-Fenster, haengt es direkt am Fenster (.modal) statt in dessen .modal-box: Die Box
+// hat scale/translate und waere damit der Bezugsrahmen fuer `fixed`. Kamera bzw. Fehlermeldung lagen sonst eingeengt
+// in der unteren Haelfte des Blatts „Daten“. Am Fenster selbst (ohne Transform) deckt es wie ueberall den Bildschirm.
+const anchor = ref<HTMLElement | null>(null)
+const modalHost = ref<HTMLElement | null>(null)
+
+onMounted(() => {
+  modalHost.value = anchor.value?.closest<HTMLElement>('.modal-box')?.closest<HTMLElement>('.modal') ?? null
+  void startScanner()
+})
 
 onBeforeUnmount(() => {
   disposed = true
@@ -269,109 +299,112 @@ onBeforeUnmount(() => {
        In der App (nativer Scanner) NICHTS zeichnen: sonst stand erst diese Web-Kameraansicht da und die native
        Kamera fuhr darueber (zwei Kameras uebereinander). Sichtbar nur im Browser oder bei einem Fehler
        (z. B. Kamerazugriff verweigert), damit Meldung und Schliessen erreichbar sind. -->
-  <div v-if="!nativeAvailable || error" class="fixed inset-0 z-50 flex flex-col bg-base-100" data-scan-overlay>
-    <!-- Kamerabild + Orientierungsrahmen (rein dekorativ, dekodiert wird das ganze Bild).
-         Tap auf den Kamera-Bereich = Refokus (nur wo unterstuetzt; passiv, ohne preventDefault). -->
-    <div
-      class="relative min-h-0 w-full flex-1 bg-black"
-      :class="{ 'cursor-pointer': focusTapSupported }"
-      @pointerdown="refocus"
-    >
-      <video ref="video" class="h-full w-full object-cover" autoplay playsinline muted />
-      <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <!-- Rahmen durch BEIDE Viewport-Masse begrenzt -> auch im Querformat sinnvoll. Bewusst NICHT
-             groesser: ein formatfuellender Rahmen liess den Code auf ca. 6 cm heranholen - naeher, als viele
-             Hauptkameras scharfstellen. Breit (3:2) fuer Strichcodes auf Packungen, sonst quadratisch. -->
+  <span ref="anchor" hidden />
+  <Teleport :to="modalHost ?? 'body'" :disabled="!modalHost">
+    <div v-if="!nativeAvailable || error" class="fixed inset-0 z-50 flex flex-col bg-base-100" data-scan-overlay>
+      <!-- Kamerabild + Orientierungsrahmen (rein dekorativ, dekodiert wird das ganze Bild).
+           Tap auf den Kamera-Bereich = Refokus (nur wo unterstuetzt; passiv, ohne preventDefault). -->
+      <div
+        class="relative min-h-0 w-full flex-1 bg-black"
+        :class="{ 'cursor-pointer': focusTapSupported }"
+        @pointerdown="refocus"
+      >
+        <video ref="video" class="h-full w-full object-cover" autoplay playsinline muted />
+        <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <!-- Rahmen durch BEIDE Viewport-Masse begrenzt -> auch im Querformat sinnvoll. Bewusst NICHT
+               groesser: ein formatfuellender Rahmen liess den Code auf ca. 6 cm heranholen - naeher, als viele
+               Hauptkameras scharfstellen. Breit (3:2) fuer Strichcodes auf Packungen, sonst quadratisch. -->
+          <div
+            class="border-2 border-white/90 shadow-[0_0_0_100vmax_rgba(0,0,0,0.45)]"
+            :class="profile.frame === 'wide'
+              ? 'aspect-[3/2] w-[min(82vw,90vh)] max-w-sm rounded-xl'
+              : 'aspect-square w-[min(55vw,55vh)] max-w-[18rem] rounded-2xl'"
+          />
+        </div>
+        <!-- Tap-Puls: reines visuelles Ack an der Tippstelle (nur wenn Refokus unterstuetzt wird). -->
         <div
-          class="border-2 border-white/90 shadow-[0_0_0_100vmax_rgba(0,0,0,0.45)]"
-          :class="profile.frame === 'wide'
-            ? 'aspect-[3/2] w-[min(82vw,90vh)] max-w-sm rounded-xl'
-            : 'aspect-square w-[min(55vw,55vh)] max-w-[18rem] rounded-2xl'"
+          v-if="pulse"
+          :key="pulse.key"
+          class="focus-pulse pointer-events-none absolute h-16 w-16 rounded-full border-2 border-white/90"
+          :style="{ left: pulse.x + 'px', top: pulse.y + 'px' }"
         />
       </div>
-      <!-- Tap-Puls: reines visuelles Ack an der Tippstelle (nur wenn Refokus unterstuetzt wird). -->
-      <div
-        v-if="pulse"
-        :key="pulse.key"
-        class="focus-pulse pointer-events-none absolute h-16 w-16 rounded-full border-2 border-white/90"
-        :style="{ left: pulse.x + 'px', top: pulse.y + 'px' }"
-      />
-    </div>
 
-    <!-- Steuerleiste in Theme-Farben (daisyUI base-100/base-content). Kompakt, Safe-Area beachtet. -->
-    <div class="flex flex-col items-stretch gap-1 bg-base-100 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
-      <p v-if="error" class="text-center text-sm text-error">{{ error }}</p>
-      <template v-else>
-        <p class="truncate text-center text-xs text-base-content/75">{{ profile.hint }}</p>
-        <p v-if="profile.note" class="text-center text-[11px] text-base-content/75">{{ profile.note }}</p>
-        <p v-if="keinFokus" class="truncate text-center text-[11px] text-warning">
-          Diese Kamera kann nicht scharfstellen — Abstand ca. 20 cm halten.
-        </p>
-        <p v-else-if="focusTapSupported" class="truncate text-center text-[11px] text-base-content/75">Zum Scharfstellen aufs Kamerabild tippen.</p>
-        <button
-          v-if="diagnose"
-          class="mx-auto max-w-full px-2 py-1 text-center text-[11px] leading-snug text-base-content/75"
-          :class="umschaltbar ? 'underline decoration-dotted underline-offset-2' : 'cursor-default'"
-          type="button"
-          :disabled="!umschaltbar"
-          @click="onSwitchCamera"
-        >
-          {{ diagnose }}<template v-if="umschaltbar"> — andere Kamera</template>
-        </button>
-        <p v-if="slowHint" class="truncate text-center text-[11px] text-base-content/75">Abstand langsam verändern, Reflexionen vermeiden.</p>
-      </template>
-
-      <!-- Links: Schliessen (X) · Mitte: Scanner-Modus (nur Browser) · Rechts: Taschenlampe.
-           BEWUSST KEINE daisyUI-.btn-Klassen fuer die Icon-Buttons: .btn/.btn-ghost setzen eigene
-           Farbvariablen (auch fuer SVGs) und machten die Icons unsichtbar. -->
-      <div class="flex items-center justify-between gap-2">
-        <button
-          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-base-300 text-base-content active:bg-base-content/20"
-          type="button"
-          aria-label="Scanner schließen"
-          data-back-close
-          @click="emit('cancel')"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" class="h-6 w-6" aria-hidden="true">
-            <path d="M6 18 18 6M6 6l12 12" stroke-linecap="round" />
-          </svg>
-        </button>
-
-        <div v-if="!nativeAvailable" class="inline-flex shrink-0 overflow-hidden rounded-full bg-base-300 text-sm font-medium" role="group" aria-label="Scanner-Modus">
+      <!-- Steuerleiste in Theme-Farben (daisyUI base-100/base-content). Kompakt, Safe-Area beachtet. -->
+      <div class="flex flex-col items-stretch gap-1 bg-base-100 px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+        <p v-if="error" class="text-center text-sm text-error">{{ error }}</p>
+        <template v-else>
+          <p class="truncate text-center text-xs text-base-content/75">{{ profile.hint }}</p>
+          <p v-if="profile.note" class="text-center text-[11px] text-base-content/75">{{ profile.note }}</p>
+          <p v-if="keinFokus" class="truncate text-center text-[11px] text-warning">
+            Diese Kamera kann nicht scharfstellen — Abstand ca. 20 cm halten.
+          </p>
+          <p v-else-if="focusTapSupported" class="truncate text-center text-[11px] text-base-content/75">Zum Scharfstellen aufs Kamerabild tippen.</p>
           <button
-            class="px-3.5 py-2"
-            :class="activeMode === 'webview_standard' ? 'bg-primary text-primary-content' : 'text-base-content'"
+            v-if="diagnose"
+            class="mx-auto max-w-full px-2 py-1 text-center text-[11px] leading-snug text-base-content/75"
+            :class="umschaltbar ? 'underline decoration-dotted underline-offset-2' : 'cursor-default'"
             type="button"
-            :aria-pressed="activeMode === 'webview_standard'"
-            @click="switchMode('webview_standard')"
-          >Standard</button>
+            :disabled="!umschaltbar"
+            @click="onSwitchCamera"
+          >
+            {{ diagnose }}<template v-if="umschaltbar"> — andere Kamera</template>
+          </button>
+          <p v-if="slowHint" class="truncate text-center text-[11px] text-base-content/75">Abstand langsam verändern, Reflexionen vermeiden.</p>
+        </template>
+
+        <!-- Links: Schliessen (X) · Mitte: Scanner-Modus (nur Browser) · Rechts: Taschenlampe.
+             BEWUSST KEINE daisyUI-.btn-Klassen fuer die Icon-Buttons: .btn/.btn-ghost setzen eigene
+             Farbvariablen (auch fuer SVGs) und machten die Icons unsichtbar. -->
+        <div class="flex items-center justify-between gap-2">
           <button
-            class="px-3.5 py-2"
-            :class="activeMode === 'webview_optimized' ? 'bg-primary text-primary-content' : 'text-base-content'"
+            class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-base-300 text-base-content active:bg-base-content/20"
             type="button"
-            :aria-pressed="activeMode === 'webview_optimized'"
-            @click="switchMode('webview_optimized')"
-          >Optimiert</button>
+            aria-label="Scanner schließen"
+            data-back-close
+            @click="emit('cancel')"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" class="h-6 w-6" aria-hidden="true">
+              <path d="M6 18 18 6M6 6l12 12" stroke-linecap="round" />
+            </svg>
+          </button>
+
+          <div v-if="!nativeAvailable" class="inline-flex shrink-0 overflow-hidden rounded-full bg-base-300 text-sm font-medium" role="group" aria-label="Scanner-Modus">
+            <button
+              class="px-3.5 py-2"
+              :class="activeMode === 'webview_standard' ? 'bg-primary text-primary-content' : 'text-base-content'"
+              type="button"
+              :aria-pressed="activeMode === 'webview_standard'"
+              @click="switchMode('webview_standard')"
+            >Standard</button>
+            <button
+              class="px-3.5 py-2"
+              :class="activeMode === 'webview_optimized' ? 'bg-primary text-primary-content' : 'text-base-content'"
+              type="button"
+              :aria-pressed="activeMode === 'webview_optimized'"
+              @click="switchMode('webview_optimized')"
+            >Optimiert</button>
+          </div>
+
+          <button
+            class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed"
+            :class="!torchSupported
+              ? 'bg-base-200 text-base-content/75'
+              : torchOn ? 'bg-warning text-warning-content' : 'bg-base-300 text-base-content'"
+            type="button"
+            :disabled="!torchSupported"
+            :aria-pressed="torchOn"
+            aria-label="Taschenlampe ein-/ausschalten"
+            @click="toggleTorch"
+          >
+            <svg viewBox="0 0 24 24" fill="currentColor" class="h-6 w-6" aria-hidden="true">
+              <path d="M13 2 4.5 13.5a.6.6 0 0 0 .5.95H10l-1 8.5a.3.3 0 0 0 .54.22L19.5 10.5a.6.6 0 0 0-.5-.95H14l1-7.3a.3.3 0 0 0-.54-.25z" />
+            </svg>
+          </button>
         </div>
-
-        <button
-          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed"
-          :class="!torchSupported
-            ? 'bg-base-200 text-base-content/75'
-            : torchOn ? 'bg-warning text-warning-content' : 'bg-base-300 text-base-content'"
-          type="button"
-          :disabled="!torchSupported"
-          :aria-pressed="torchOn"
-          aria-label="Taschenlampe ein-/ausschalten"
-          @click="toggleTorch"
-        >
-          <svg viewBox="0 0 24 24" fill="currentColor" class="h-6 w-6" aria-hidden="true">
-            <path d="M13 2 4.5 13.5a.6.6 0 0 0 .5.95H10l-1 8.5a.3.3 0 0 0 .54.22L19.5 10.5a.6.6 0 0 0-.5-.95H14l1-7.3a.3.3 0 0 0-.54-.25z" />
-          </svg>
-        </button>
       </div>
     </div>
-  </div>
+  </Teleport>
 </template>
 
 <style scoped>
