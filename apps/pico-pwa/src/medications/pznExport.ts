@@ -2,14 +2,15 @@
 // kompakt inkrementell in einen CompressionStream('gzip') schreiben, statt
 // allSorted()+Pretty-JSON+Riesen-Base64 (das hing am Gerät schon bei ~65k).
 //
-// Erzeugt EXAKT das Format von exportLibrary: {"version":2,"entries":{ "<pzn>": <value>, … }}
+// Erzeugt EXAKT das Format von exportLibrary: {"version":3,"entries":{ "<pzn>": <value>, … }}
 // (value = exportValue) → parseImport liest die Ausgabe unverändert (Round-trip).
 // Die TEXT-Zusammensetzung (Header/Seiten-Chunk/Footer) ist rein und in node:test
 // prüfbar; die CompressionStream-Verdrahtung ist dünn darüber.
-import { exportValue, type PznEntry } from './pznLibrary.ts'
+import { EXPORT_VERSION, exportValue, type PznEntry } from './pznLibrary.ts'
 
 export function exportHeader(): string {
-  return '{"version":2,"entries":{'
+  // Format 3: die Datei führt den Zusatz im Medikationsplan (EXPORT_VERSION in pznLibrary.ts).
+  return `{"version":${EXPORT_VERSION},"entries":{`
 }
 export function exportFooter(): string {
   return '}}'

@@ -15,12 +15,15 @@ import { nodeLabel } from '@resqdocs/protocol-core-ui/nodeLabel'
 import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import type { Field } from '@resqdocs/protocol-core/model'
 import { isRequiredOpen } from '@resqdocs/protocol-core/required'
-import { multiSelected, toggleMultiOption, multiFill, joinFieldValues, multiSeparatorOf, individuellPrefill, ownTextPrefill } from '@resqdocs/protocol-core/fill'
+import { keepsClickOrder, multiPicked, multiSelected, selectionRanks, toggleMultiOption, multiFill, joinFieldValues, multiSeparatorOf, individuellPrefill, ownTextPrefill, startsEmpty } from '@resqdocs/protocol-core/fill'
 import { useCaseValues } from '@resqdocs/protocol-core-ui/useCaseValues'
 import TriStateToggle from '@/components/TriStateToggle.vue'
 import RequiredMark from '@resqdocs/protocol-core-ui/components/RequiredMark.vue'
+import SelectionRank from '@resqdocs/protocol-core-ui/components/SelectionRank.vue'
 import LongTextField from '@resqdocs/protocol-core-ui/components/LongTextField.vue'
 import SnippetPicker from '@resqdocs/protocol-core-ui/components/SnippetPicker.vue'
+import SnippetFillDialog from '@resqdocs/protocol-core-ui/components/snippet/SnippetFillDialog.vue'
+import { hasSnippetGaps } from '@resqdocs/protocol-core/snippetGaps'
 import OptionSearchList from './OptionSearchList.vue'
 import { OPTION_SEARCH_MIN } from '@resqdocs/protocol-core/textSearch'
 import { stripEmoji } from '@resqdocs/protocol-core/typeable'
@@ -39,10 +42,12 @@ const useDropdown = computed(() => options.value.length > 6) // adaptiv: Radios 
 // Lange Listen (Alarmierungscodes, Vorerkrankungen …) zusaetzlich durchsuchbar - gleiche Regel fuer Einfach- und
 // Mehrfachauswahl. Unter der Schwelle bleibt die Darstellung bewusst exakt wie bisher.
 const useSearch = computed(() => options.value.length >= OPTION_SEARCH_MIN)
+// „Startet ohne Auswahl“ (defaultEmpty, auch bei Einzelauswahl): keine Standard-Option - ✓ heisst dann „nichts gewaehlt“,
+// jede angetippte Option (auch die oberste) ist eine bewusste Auswahl (custom).
 const def = computed(() => {
   const opts = options.value
   const d = props.node.default
-  if (opts.length) return d != null && opts.includes(d) ? d : opts[0]
+  if (opts.length) return startsEmpty(props.node) ? '' : d != null && opts.includes(d) ? d : opts[0]
   return d ?? ''
 })
 const label = computed(() => nodeLabel(props.node))
@@ -101,11 +106,11 @@ const individuell = computed(
     !!props.node.allowCustom &&
     (individuellRef.value || !options.value.includes(customValue.value)),
 )
-// aktuell gewaehlte Option (null = excluded/individuell). Orphan-Wert (nach Editor-Aenderung der
-// options) faellt sichtbar auf die Standard-Option zurueck statt ins Leere/auf den Sentinel.
+// aktuell gewaehlte Option (null = excluded/individuell/noch nichts gewaehlt). Orphan-Wert (nach Editor-Aenderung der
+// options) faellt sichtbar auf die Standard-Option zurueck statt ins Leere/auf den Sentinel - ohne Vorauswahl auf keine.
 const selectedOption = computed<string | null>(() => {
   if (excluded.value || individuell.value) return null
-  return options.value.includes(customValue.value) ? customValue.value : def.value
+  return options.value.includes(customValue.value) ? customValue.value : def.value || null
 })
 
 // --- Freitext-Feld: Tri-State wie gehabt ---
@@ -141,9 +146,17 @@ function onInsertSnippet(text: string): void {
   // trimEnd: endet die Basis schon auf Umbruch/Whitespace, sonst entstünde eine doppelte Leerzeile.
   const base = (fill.value.state === 'custom' ? fill.value.value : preservedText.value).trimEnd()
   const combined = base !== '' ? `${base}\n\n${text}` : text
-  // Wie beim Tippen: Das Feld nimmt keine Emojis an, auch nicht aus einem Textbaustein.
+  // Wie beim Tippen: Das Feld nimmt keine Emojis an, auch nicht aus einer Textvorlage.
   caseValues.setCustom(props.node.id, stripEmoji(combined))
   snippetPickerOpen.value = false
+}
+// Textvorlage mit Lücken: erst die Auswahl schließen, dann das Ausfüll-Fenster des Lückentexts; dessen fertiger Text
+// kommt wie jede Textvorlage ins Feld. Ohne Lücken unverändert direkt.
+const snippetFill = ref<InstanceType<typeof SnippetFillDialog> | null>(null)
+function onPickSnippet(text: string, title: string): void {
+  snippetPickerOpen.value = false
+  if (hasSnippetGaps(text) && snippetFill.value) void snippetFill.value.open(text, title)
+  else onInsertSnippet(text)
 }
 
 // --- Select: die Auswahl traegt den Status ---
@@ -203,10 +216,14 @@ const optionSet = computed(() => new Set(options.value))
 const selectedSet = computed(() => multiSelected(props.node, fill.value))
 const selectedOptions = computed(() => selectedSet.value.filter((v) => optionSet.value.has(v)))
 const selectedOptionSet = computed(() => new Set(selectedOptions.value))
+// „Reihenfolge wie angeklickt“: Nummern-Marke = Stelle im Protokolltext (ohne den Schalter leer).
+const ranks = computed(() => selectionRanks(props.node, fill.value))
+const clickOrder = computed(() => keepsClickOrder(props.node))
 // Checkbox antippen (nur im ✓-Modus). Pflicht-Multi darf nicht auf „nicht erhoben" (excluded) fallen ->
 // leeres Abwaehlen zurueck auf die Standard-Menge (sonst Sackgasse, da bei required kein −-Toggle).
 function toggleMulti(opt: string, e?: Event): void {
-  const next = multiFill(props.node, toggleMultiOption(selectedSet.value, opt, props.node))
+  // Umschalten auf der gespeicherten Klick-Reihenfolge, nicht auf der Anzeige-Reihenfolge (sonst ginge sie verloren).
+  const next = multiFill(props.node, toggleMultiOption(multiPicked(props.node, fill.value), opt, props.node))
   emptiedByUncheck.value = next.state === 'excluded' && !props.node.required
   ownMultiWrite = true
   try {
@@ -252,7 +269,7 @@ function onMultiTriState(next: 'confirmed' | 'custom' | 'excluded'): void {
     if (f.state === 'custom' && !(Array.isArray(f.values) && f.values.length) && f.value.trim() !== '') {
       caseValues.setFill(props.node.id, { state: 'excluded', prevValue: f.value })
     } else {
-      const sel = selectedOptions.value.filter((s) => s.trim() !== '')
+      const sel = multiPicked(props.node, f).filter((s) => optionSet.value.has(s) && s.trim() !== '') // Klick-Reihenfolge
       caseValues.setFill(props.node.id, sel.length ? { state: 'excluded', prevValues: sel } : { state: 'excluded' })
     }
     return
@@ -288,6 +305,7 @@ function onMultiTriState(next: 'confirmed' | 'custom' | 'excluded'): void {
           <label v-for="opt in options" :key="opt" class="flex cursor-pointer items-center gap-2 text-sm">
             <input type="checkbox" class="checkbox checkbox-sm shrink-0" :checked="selectedOptionSet.has(opt)" @change="toggleMulti(opt, $event)" />
             <span>{{ opt }}</span>
+            <SelectionRank v-if="clickOrder" :n="ranks.get(opt)" />
           </label>
         </div>
         <OptionSearchList
@@ -296,6 +314,7 @@ function onMultiTriState(next: 'confirmed' | 'custom' | 'excluded'): void {
           :options="options"
           :label="label"
           :selected="selectedOptions"
+          :ranks="ranks"
           :summary="selectedOptions.length ? joinFieldValues(selectedOptions, multiSeparatorOf(node)) : 'auswählen …'"
           :required="node.required"
           :custom-label="node.allowCustom ? INDIVIDUELL : undefined"
@@ -311,6 +330,7 @@ function onMultiTriState(next: 'confirmed' | 'custom' | 'excluded'): void {
               <label class="flex cursor-pointer items-center gap-2">
                 <input type="checkbox" class="checkbox checkbox-sm shrink-0" :checked="selectedOptionSet.has(opt)" @change="toggleMulti(opt, $event)" />
                 <span>{{ opt }}</span>
+                <SelectionRank v-if="clickOrder" :n="ranks.get(opt)" />
               </label>
             </li>
             <li v-if="node.allowCustom">
@@ -370,7 +390,9 @@ function onMultiTriState(next: 'confirmed' | 'custom' | 'excluded'): void {
           @pick="pickOption"
           @custom="openIndividuell"
         />
-        <select v-else class="select select-sm w-full" :value="String(options.indexOf(selectedOption ?? ''))" :aria-label="label" :aria-required="node.required || undefined" @change="onSelectChange">
+        <!-- Ohne Vorauswahl (defaultEmpty) steht „auswählen …“ als leerer Eintrag oben; -1 bliebe sonst bei „individuell“ hängen. -->
+        <select v-else class="select select-sm w-full" :value="selectedOption === null ? '' : String(options.indexOf(selectedOption))" :aria-label="label" :aria-required="node.required || undefined" @change="onSelectChange">
+          <option v-if="selectedOption === null" :value="''" disabled>auswählen …</option>
           <option v-for="(opt, i) in options" :key="i" :value="i">{{ opt }}</option>
           <option v-if="node.allowCustom" value="-1">✎ {{ INDIVIDUELL }}</option>
         </select>
@@ -397,7 +419,7 @@ function onMultiTriState(next: 'confirmed' | 'custom' | 'excluded'): void {
         <span class="text-sm font-medium">{{ label }}<RequiredMark v-if="node.required" :open="isOpen" /></span>
         <span v-if="triState === 'excluded'" class="ml-auto shrink-0 text-xs italic text-base-content/75">nicht erhoben</span>
         <!-- Icon-only (Bausteine-4-Quadrate-Icon aus dem Dock -> Wiedererkennung); Bedeutung via aria-label/Tooltip -->
-        <button type="button" class="btn btn-ghost btn-sm ml-auto min-h-11 min-w-11 shrink-0 px-1.5" aria-label="Textbaustein einfügen" title="Textbaustein einfügen" @click="snippetPickerOpen = true">
+        <button type="button" class="btn btn-ghost btn-sm ml-auto min-h-11 min-w-11 shrink-0 px-1.5" aria-label="Textvorlage einfügen" title="Textvorlage einfügen" @click="snippetPickerOpen = true">
           <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="4" y="4" width="7" height="7" rx="1.5" />
             <rect x="13" y="4" width="7" height="7" rx="1.5" />
@@ -415,7 +437,8 @@ function onMultiTriState(next: 'confirmed' | 'custom' | 'excluded'): void {
         <LongTextField v-if="useLongText" ref="textLong" :model-value="customValue" :title="label" :required="node.required" @update:model-value="caseValues.setCustom(node.id, $event)" />
         <input v-else ref="textInput" class="input input-sm w-full" :value="customValue" :aria-label="`${label}: eigener Wert`" :aria-required="node.required || undefined" @input="onInput" />
       </div>
-      <SnippetPicker v-if="snippetPickerOpen" multiple title="Textbausteine als Wert einfügen" @select="onInsertSnippet" @close="snippetPickerOpen = false" />
+      <SnippetPicker v-if="snippetPickerOpen" multiple title="Textvorlagen als Wert einfügen" @select="onPickSnippet" @close="snippetPickerOpen = false" />
+      <SnippetFillDialog ref="snippetFill" @done="onInsertSnippet" />
     </template>
 
     <!-- Pflichtfeld noch offen: ruhiger Amber-Hinweis (kein roter Rahmen/kein Gate — darf im Einsatz

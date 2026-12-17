@@ -1,0 +1,120 @@
+[
+  {
+    "name": "Capacitor",
+    "pod": "Capacitor",
+    "version": "8.6.2",
+    "license": "MIT",
+    "npm": "@capacitor/ios"
+  },
+  {
+    "name": "CapacitorCordova",
+    "pod": "CapacitorCordova",
+    "version": "8.6.2",
+    "license": "MIT",
+    "npm": "@capacitor/ios"
+  },
+  {
+    "name": "CapacitorApp",
+    "pod": "CapacitorApp",
+    "version": "8.1.2",
+    "license": "MIT",
+    "npm": "@capacitor/app"
+  },
+  {
+    "name": "CapacitorCommunityBluetoothLe",
+    "pod": "CapacitorCommunityBluetoothLe",
+    "version": "8.4.0",
+    "license": "MIT",
+    "npm": "@capacitor-community/bluetooth-le"
+  },
+  {
+    "name": "CapacitorCommunitySqlite",
+    "pod": "CapacitorCommunitySqlite",
+    "version": "8.1.1",
+    "license": "MIT",
+    "npm": "@capacitor-community/sqlite"
+  },
+  {
+    "name": "CapacitorFilesystem",
+    "pod": "CapacitorFilesystem",
+    "version": "8.1.5",
+    "license": "MIT",
+    "npm": "@capacitor/filesystem"
+  },
+  {
+    "name": "CapacitorHaptics",
+    "pod": "CapacitorHaptics",
+    "version": "8.0.2",
+    "license": "MIT",
+    "npm": "@capacitor/haptics"
+  },
+  {
+    "name": "CapacitorKeyboard",
+    "pod": "CapacitorKeyboard",
+    "version": "8.0.6",
+    "license": "MIT",
+    "npm": "@capacitor/keyboard"
+  },
+  {
+    "name": "CapacitorNativeSettings",
+    "pod": "CapacitorNativeSettings",
+    "version": "8.2.0",
+    "license": "MIT",
+    "npm": "capacitor-native-settings"
+  },
+  {
+    "name": "CapacitorPreferences",
+    "pod": "CapacitorPreferences",
+    "version": "8.0.1",
+    "license": "MIT",
+    "npm": "@capacitor/preferences"
+  },
+  {
+    "name": "CapacitorShare",
+    "pod": "CapacitorShare",
+    "version": "8.0.3",
+    "license": "MIT",
+    "npm": "@capacitor/share"
+  },
+  {
+    "name": "IONFilesystemLib",
+    "pod": "IONFilesystemLib",
+    "version": "2.0.1",
+    "license": "MIT",
+    "texts": [
+      "ion-filesystem.txt"
+    ],
+    "url": "https://github.com/ionic-team/ion-ios-filesystem"
+  },
+  {
+    "name": "SQLCipher",
+    "pod": "SQLCipher",
+    "version": "4.10.0",
+    "license": "BSD-3-Clause",
+    "texts": [
+      "sqlcipher-ios-4.10.0.txt"
+    ],
+    "url": "https://github.com/sqlcipher/sqlcipher",
+    "note": "Enthält SQLite (gemeinfrei)."
+  },
+  {
+    "name": "ZIPFoundation",
+    "pod": "ZIPFoundation",
+    "version": "0.9.21",
+    "license": "MIT",
+    "texts": [
+      "zipfoundation-0.9.21.txt"
+    ],
+    "url": "https://github.com/weichsel/ZIPFoundation"
+  },
+  {
+    "name": "zxing-cpp",
+    "pod": "zxing-cpp",
+    "version": "3.1.1",
+    "license": "Apache-2.0",
+    "texts": [
+      "zxing-cpp-3.1.1.txt"
+    ],
+    "url": "https://github.com/zxing-cpp/zxing-cpp"
+  }
+]

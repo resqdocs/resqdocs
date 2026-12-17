@@ -1,7 +1,7 @@
 import { ref, computed } from 'vue'
 import { useStorage } from '@/storage/useStorage'
-import { capacitorHttpAdapter } from './httpAdapter'
-import { createPicoClient } from './picoClient'
+import { bridgeHttpAdapter } from './bridgeTransport'
+import { BridgePairingError, createPicoClient } from './picoClient'
 import { useFirmwareNotice } from './useFirmwareNotice'
 import { useBridgeConnection } from './useBridgeConnection'
 import { useTypingProgress } from './useTypingProgress'
@@ -18,7 +18,8 @@ import { normalizeForTyping } from '@resqdocs/protocol-core/typeable'
 export function usePicoDevice() {
   const storage = useStorage()
   // Base-URL live aus den App-Einstellungen (über die gekapselte Storage-Schicht).
-  const client = createPicoClient(capacitorHttpAdapter, () => storage.settings.picoBaseUrl)
+  // WLAN oder Bluetooth je nach Einstellung, mit Anmeldung, sobald gekoppelt (bridgeTransport.ts).
+  const client = createPicoClient(bridgeHttpAdapter(), () => storage.settings.picoBaseUrl)
   const typingProgress = useTypingProgress()
 
   const reachable = ref<boolean | null>(null)
@@ -64,13 +65,14 @@ export function usePicoDevice() {
       status.value = null
       reachable.value = false
       bridge.markReachable(false)
-      error.value = (e as Error).message
+      error.value = e instanceof BridgePairingError ? e.rich : (e as Error).message // rich: mit Tab-Verweis (TermText)
     } finally {
       busy.value = false
     }
   }
 
-  async function sendTest(): Promise<{ ok: boolean; typed?: number; error?: string }> {
+  /** `stillTyping`: nichts gesendet, weil die Bridge den vorigen Auftrag noch tippt; ein Hinweis, kein Fehler. */
+  async function sendTest(): Promise<{ ok: boolean; typed?: number; error?: string; stillTyping?: boolean }> {
     busy.value = true
     error.value = null
     try {
@@ -81,6 +83,9 @@ export function usePicoDevice() {
       // Einstellung ausprobiert, zeigte ihre Wirkung nicht.
       // In der getippten Form (wie der Protokolltext), damit der Fortschritt dieselben Zeichen zählt.
       const sent = normalizeForTyping(testText.value)
+      // Voriger Auftrag nicht fertig gemeldet und die Bridge tippt ihn noch: nicht anhängen, Fortschritt zeigen.
+      // Kein Fehler (Maintainer 2026-12-09): das Fenster zeigt es als Hinweis wie das Senden im Einsatz.
+      if (await typingProgress.resumeIfStillTyping()) return { ok: false, stillTyping: true }
       const r = await client.typeText({
         text: sent,
         os: os.value,
@@ -90,7 +95,7 @@ export function usePicoDevice() {
       typingProgress.start({ total: countChars(sent), delayMs: storage.settings.typingDelayMs })
       return { ok: true, typed: r.typed }
     } catch (e) {
-      error.value = (e as Error).message
+      error.value = e instanceof BridgePairingError ? e.rich : (e as Error).message // rich: mit Tab-Verweis (TermText)
       return { ok: false, error: error.value }
     } finally {
       busy.value = false
@@ -110,7 +115,7 @@ export function usePicoDevice() {
       }
       return { ok: r.ok, restartRequired: r.restartRequired }
     } catch (e) {
-      error.value = (e as Error).message
+      error.value = e instanceof BridgePairingError ? e.rich : (e as Error).message // rich: mit Tab-Verweis (TermText)
       return { ok: false, error: error.value }
     } finally {
       busy.value = false

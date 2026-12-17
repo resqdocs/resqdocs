@@ -63,6 +63,19 @@ int main() {
     CHECK(hold(b, true, 400) == 0);
     CHECK(hold(b, false, 200) == 1);
   }
-  std::printf("button: 7 Faelle ok\n");
+  {  // 8) Angemeldeter Auftrag waehrend des Haltens (blockReset): sehr langes Halten loescht nichts, kurz/lang bleiben.
+    ButtonPress b; uint32_t t = 1000;
+    auto step = [&](bool raw, uint32_t ms) { ButtonEvent last = ButtonEvent::NONE; for (uint32_t x = 0; x < ms; x += 25) { t += 25; const ButtonEvent e = b.poll(raw, t); if (e != ButtonEvent::NONE) last = e; } return last; };
+    step(true, 2000); b.blockReset(); CHECK(b.isResetBlocked()); step(true, 10000);
+    CHECK(step(false, 200) == ButtonEvent::NONE);      // >= 10 s, Auftrag kam: nichts geloescht
+    CHECK(!b.isResetBlocked());
+    step(true, 200); b.blockReset(); step(true, 3300);
+    CHECK(step(false, 200) == ButtonEvent::LONG);      // lang bleibt lang (Kopplung bestaetigen unberuehrt)
+    step(true, 11000);
+    CHECK(step(false, 200) == ButtonEvent::VERY_LONG); // naechster Druck ohne Auftrag: wie bisher
+    b.blockReset();                                    // ohne gedrueckten Knopf wirkungslos
+    CHECK(!b.isResetBlocked());
+  }
+  std::printf("button: 8 Faelle ok\n");
   return 0;
 }

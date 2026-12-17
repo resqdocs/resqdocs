@@ -20,8 +20,10 @@ import { pendingImport } from '@/composables/useImportChoice'
 
 // navigate (Handy): Die Liste ist die Startseite des Tabs, ein Tipp auf eine Zeile öffnet die Vorlage als eigene
 // Seite (open). Dann gibt es kein Häkchen und keine Hervorhebung: Die Zeile führt weiter, sie wählt nichts aus.
-const props = defineProps<{ navigate?: boolean }>()
-const emit = defineEmits<{ open: [id: string] }>()
+// hideList: Die Gruppe „Protokollvorlagen“ im Tab Vorlagen ist zugeklappt (Maintainer 2026-12-16). Die Liste verschwindet,
+// die Fenster (Empfangen, Import, Aktionen) bleiben eingehängt, damit eingehende Links und Dateien ankommen.
+const props = defineProps<{ navigate?: boolean; hideList?: boolean }>()
+const emit = defineEmits<{ open: [id: string]; picked: [id: string] }>()
 
 const tree = useProtocolTree()
 const editor = useTreeEditor()
@@ -41,6 +43,7 @@ function switchTo(id: string): void {
 function pick(id: string): void {
   switchTo(id)
   if (props.navigate) emit('open', id)
+  else emit('picked', id)
 }
 
 // --- Inline-Rename (Modus-Feedback: abweichender Hintergrund) ---
@@ -72,7 +75,7 @@ watch(editorActiveId, () => {
 
 // --- CRUD ---
 function onAdd(): void {
-  const p = tree.addProtocol('Neue Vorlage')
+  const p = tree.addProtocol('Neue Protokollvorlage')
   editor.selectProtocol(p.id)
   startRename(p.id) // sofort umbenennbar
 }
@@ -110,7 +113,7 @@ function sheetDuplicate(): void {
 // „Als Datei exportieren" = Datei/JSON (Kebab). Beide oeffnen das Daten-Blatt FOKUSSIERT auf ihren
 // Abschnitt — sauber getrennt (Teilen zeigt nie Datei-Kram und umgekehrt).
 async function rowShare(id: string): Promise<void> {
-  switchTo(id) // die getippte Zeile aktiv setzen -> TemplateIO teilt genau diese Vorlage
+  switchTo(id) // die getippte Zeile aktiv setzen -> TemplateIO teilt genau diese Protokollvorlage
   dataKind.value = 'export'
   dataOpen.value = true
   await nextTick()
@@ -161,6 +164,10 @@ const dataIo = ref<InstanceType<typeof TemplateIO> | null>(null) // fuer die Dir
 // Wofür das Blatt offen ist: bestimmt Überschrift und Erklärzeile (beim Import aus Datei kein Teilen/Export-Text).
 const dataKind = ref<'export' | 'receive' | 'file'>('export')
 
+// Schließt das Blatt, fängt das Teilen beim nächsten Mal bei null an: kein Link und keine Auswahl von vorher
+// (Maintainer 2026-12-12). Empfangen und Import bleiben unberührt (Text, Reservierung eines „1× lesen“-Links).
+watch(dataOpen, (open) => { if (!open) dataIo.value?.resetShare() })
+
 // Nie zwei Blätter übereinander: Sobald „Vorlage übernehmen“ aufgeht (ImportChoiceDialog), tritt „Daten“ zurück.
 // TemplateIO bleibt dabei eingehängt, also bleiben eingefügter Text und die Reservierung eines „1× lesen“-Links
 // unberührt. Abbrechen (onCancel) öffnet „Daten“ wieder, nach dem Übernehmen bleibt es zu.
@@ -191,31 +198,21 @@ watch(
   { immediate: true },
 )
 
-// --- Liste einklappbar (offen by default); zugeklappt nur aktive Vorlage + Menue ---
-const collapsed = ref(false)
+defineExpose({ receiveNewTemplate })
 </script>
 
 <template>
-  <div class="flex flex-col gap-2 rounded-lg border border-base-300 bg-base-100 p-2">
-    <!-- Kopf: Collapse-Toggle (zugeklappt = aktive Vorlage) + Mehr-Menue (⋮) + Save-Status -->
-    <div class="flex items-center justify-between gap-2">
-      <h2 v-if="navigate" class="flex min-h-9 items-center px-1 text-sm font-semibold text-base-content/75">Vorlagen</h2>
-      <button v-else type="button" class="flex min-h-9 items-center gap-1 truncate text-left text-sm font-semibold text-base-content/75" :aria-expanded="!collapsed" @click="collapsed = !collapsed">
-        <span aria-hidden="true">{{ collapsed ? '▸' : '▾' }}</span>
-        <span v-if="collapsed" class="truncate">{{ activeTitle }}</span>
-        <span v-else>Vorlagen</span>
-      </button>
-      <div class="flex shrink-0 items-center gap-2">
-        <SaveStatusBadge />
-      </div>
-    </div>
+  <div class="space-y-2">
+    <!-- Titel, Zahl und Aufklappen trägt die Gruppe „Protokollvorlagen“ (VorlagenListe). Ab lg steht der Speicher-Status
+         hier, am Handy auf der Seite der Protokollvorlage. -->
+    <!-- Ab lg auch bei zugeklappter Gruppe: Sonst sähe man am Tablet nicht, wenn eine Änderung nicht gespeichert wird. -->
+    <div v-if="!navigate" class="flex justify-end"><SaveStatusBadge /></div>
 
-    <!-- vertikale Vorlagen-Liste: eine Zeile pro Vorlage (einklappbar) -->
-    <ul v-if="navigate || !collapsed" class="flex flex-col gap-1">
+    <ul v-if="!hideList" class="flex flex-col gap-1">
       <li v-for="p in protocols" :key="p.id">
         <!-- Rename-Modus: input ersetzt die Zeile -->
         <form v-if="renamingId === p.id" class="join w-full" @submit.prevent="commitRename(p.id)">
-          <input :ref="setRenameRef" v-model="draftTitle" class="input input-sm join-item flex-1 bg-warning/10" aria-label="Vorlage umbenennen" @keyup.esc="cancelRename" @blur="commitRename(p.id)" />
+          <input :ref="setRenameRef" v-model="draftTitle" class="input input-sm join-item flex-1 bg-warning/10" aria-label="Protokollvorlage umbenennen" @keyup.esc="cancelRename" @blur="commitRename(p.id)" />
           <button type="submit" class="btn btn-sm btn-primary join-item">OK</button>
         </form>
         <!-- normale Zeile: ganze Flaeche auswaehlen + Kebab. min-w-0 wie in den Baustein-/Snippet-Listen:
@@ -252,10 +249,7 @@ const collapsed = ref(false)
       <!-- Drei Entstehungswege einer NEUEN Vorlage (Bibliotheks-Ebene): leer · per verschluesseltem
            Link/QR empfangen · aus Datei importieren -->
       <li>
-        <button type="button" class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-medium text-primary hover:bg-base-200" @click="onAdd">＋ Neue Vorlage</button>
-      </li>
-      <li>
-        <button type="button" class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-medium text-primary hover:bg-base-200" @click="receiveNewTemplate">↓ Empfangen (Link & QR)</button>
+        <button type="button" class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-medium text-primary hover:bg-base-200" @click="onAdd">＋ Neue Protokollvorlage</button>
       </li>
       <li>
         <button type="button" class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-medium text-primary hover:bg-base-200" @click="importNewTemplate">
@@ -289,7 +283,7 @@ const collapsed = ref(false)
     <!-- Daten-Sheet: Export/Import (seltene Utility-Aktion, 1 Tap entfernt) -->
     <div class="modal modal-bottom" :class="{ 'modal-open': dataOpen }" role="dialog" aria-modal="true">
       <div class="modal-box pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-        <h3 class="text-sm font-semibold">{{ dataKind === 'file' ? 'Aus Datei importieren' : 'Daten' }}</h3>
+        <h3 class="text-sm font-semibold">{{ dataKind === 'file' ? 'Aus Datei importieren' : dataKind === 'receive' ? 'Empfangen' : 'Daten' }}</h3>
         <p v-if="dataKind === 'export'" class="pb-2 text-xs text-base-content/75"><b>Teilen</b> = verschlüsselter Link/QR. <b>Exportieren</b> = Datei.</p>
         <TemplateIO ref="dataIo" @imported="dataOpen = false" />
         <button type="button" class="kb-actions btn btn-ghost btn-block mt-2" @click="dataOpen = false">Schließen</button>
@@ -300,11 +294,11 @@ const collapsed = ref(false)
     <!-- Loesch-Bestaetigung (einzige Aktion mit ernsten Folgen) -->
     <div class="modal" :class="{ 'modal-open': showDelete }" role="dialog" aria-modal="true">
       <div class="modal-box">
-        <h3 class="text-base font-semibold">Vorlage löschen?</h3>
-        <p class="py-3 text-sm">Die Vorlage <strong>{{ activeTitle }}</strong> wird gelöscht. Das lässt sich nicht rückgängig machen.</p>
+        <h3 class="text-base font-semibold">Protokollvorlage löschen?</h3>
+        <p class="py-3 text-sm">Die Protokollvorlage <strong>{{ activeTitle }}</strong> wird gelöscht. Das lässt sich nicht rückgängig machen.</p>
         <div class="modal-action">
           <button type="button" class="btn btn-ghost btn-sm" @click="showDelete = false">Abbrechen</button>
-          <button type="button" class="btn btn-error btn-sm" @click="confirmDelete">Vorlage löschen</button>
+          <button type="button" class="btn btn-error btn-sm" @click="confirmDelete">Protokollvorlage löschen</button>
         </div>
       </div>
       <button type="button" class="modal-backdrop" aria-label="Abbrechen" @click="showDelete = false"></button>

@@ -729,3 +729,44 @@ test('Protokolltext: Lückentext mit ersetzten Zeichen in Satz und Lücke', () =
   assert.equal(render(tree), 'Pat. ist "wach" - laut Angabe...')
   assert.equal(render(tree, { g: { state: 'custom', value: '🙂' } }), 'Pat. ist - laut Angabe...')
 })
+
+// Abschnitt „Inline“ (Schalter in den Eigenschaften eines Abschnitts): Der Renderer kennt `inline` am Abschnitt seit
+// 1.0.0. Ohne sichtbaren Titel und mit Titel in der Zeile hängt der Abschnitt an die vorige Zeile an; mit dem Titel
+// als eigene Zeile bleibt er ein Block (der Schalter erscheint dann nicht).
+test('Abschnitt inline: titelloser Abschnitt mit Mehrfachauswahl hängt mit Trenner an die vorige Zeile', () => {
+  const puls = { type: 'field' as const, id: 'p', title: 'Puls', showTitle: true, heading: H({ suffix: ': ' }), default: '80' }
+  const auswahl = { type: 'field' as const, id: 'q', title: 'Qualität', options: ['rhythmisch', 'kräftig', 'fadenförmig'], multiple: true }
+  const values = { q: { state: 'custom' as const, value: '', values: ['rhythmisch', 'kräftig'] } }
+  const tree = (extra: Partial<Container>): Container => ({ type: 'container', id: 'r', children: [puls, { type: 'container', id: 's', children: [auswahl], ...extra }] })
+  assert.equal(render(tree({ inline: true }), values), 'Puls: 80, rhythmisch und kräftig')
+  assert.equal(render(tree({}), values), 'Puls: 80\nrhythmisch und kräftig')
+  // Titel vorhanden, aber nicht im Protokolltext: verhält sich wie ohne Titel.
+  assert.equal(render(tree({ inline: true, title: 'Pulsqualität' }), values), 'Puls: 80, rhythmisch und kräftig')
+  // Kein Trenner davor: klebt direkt an.
+  assert.equal(render(tree({ inline: true, noSeparatorBefore: true }), values), 'Puls: 80rhythmisch und kräftig')
+  // Der Trenner kommt aus dem Abschnitt, in dem der angehängte Abschnitt liegt (nicht aus ihm selbst).
+  assert.equal(render({ ...tree({ inline: true, separator: ' / ' }), separator: '; ' }, values), 'Puls: 80; rhythmisch und kräftig')
+  // Nicht erhoben: der Abschnitt entfällt, es bleibt kein Trenner hängen.
+  assert.equal(render(tree({ inline: true }), { q: { state: 'excluded' } }), 'Puls: 80')
+  // Steht nichts davor, beginnt er die Zeile ganz normal.
+  assert.equal(render({ type: 'container', id: 'r', children: [{ type: 'container', id: 's', inline: true, children: [auswahl] }] }, values), 'rhythmisch und kräftig')
+})
+
+test('Abschnitt inline: mit Titel in der Zeile hängt der Titel an, mit Titel als eigene Zeile bleibt er Block', () => {
+  const puls = { type: 'field' as const, id: 'p', title: 'Puls', showTitle: true, heading: H({ suffix: ': ' }), default: '80' }
+  const kinder = [{ type: 'field' as const, id: 'a', default: 'rhythmisch' }, { type: 'field' as const, id: 'b', default: 'kräftig', inline: true }]
+  const abschnitt = (extra: Partial<Container>): Container => ({ type: 'container', id: 's', title: 'Qualität', showTitle: true, heading: H({ prefix: '', suffix: ': ' }), inline: true, children: kinder, ...extra })
+  assert.equal(render({ type: 'container', id: 'r', children: [puls, abschnitt({ titleInline: true })] }), 'Puls: 80, Qualität: rhythmisch, kräftig')
+  assert.equal(render({ type: 'container', id: 'r', children: [puls, abschnitt({ heading: H({ prefix: '## ' }) })] }), 'Puls: 80\n## Qualität\nrhythmisch, kräftig')
+})
+
+test('Abschnitt inline: nur die erste Zeile hängt an, was darin untereinander steht, bleibt untereinander', () => {
+  const tree: Container = {
+    type: 'container', id: 'r', children: [
+      { type: 'field', id: 'p', default: 'Puls 80' },
+      { type: 'container', id: 's', inline: true, children: [{ type: 'field', id: 'a', default: 'rhythmisch' }, { type: 'field', id: 'b', default: 'RR 120/80' }] },
+      { type: 'field', id: 'c', default: 'SpO2 98 %' },
+    ],
+  }
+  assert.equal(render(tree), 'Puls 80, rhythmisch\nRR 120/80\nSpO2 98 %')
+})

@@ -4,6 +4,8 @@
 import type { Node, FieldFill } from './model.ts'
 import { defaultFill, isDefaultFill, functionStatus } from './fill.ts'
 import { FUNCTION_REGISTRY } from './functions/registry.ts'
+import { clozeOf, clozeLeftovers } from './cloze.ts'
+import { ownTextOn } from './clozeOwn.ts'
 
 /** Von einer Abhaengigkeit gesetzt (dependencies.ts): keine Abweichung des Anwenders. */
 const isAuto = (fill: FieldFill | undefined): boolean => !!fill && (fill as { auto?: unknown }).auto === true
@@ -37,5 +39,8 @@ export function countDeviations(node: Node, values: Record<string, FieldFill>): 
   // toggleExcluded schreibt beim Ausschalten immer einen expliziten Eintrag, ein Test auf Abwesenheit
   // griffe nach dem ersten Aus- und Wiedereinschalten nie mehr.
   if (node.excludable && (values[node.id] ?? defaultFill(node)).state === 'excluded') return 0
+  // Eigener Text statt Lückentext = eine Abweichung; die ruhenden Lücken zählen nicht, die Elemente darunter schon.
+  const cloze = clozeOf(node)
+  if (cloze && ownTextOn(node, values)) return 1 + clozeLeftovers(node, cloze).reduce((sum, child) => sum + countDeviations(child, values), 0)
   return node.children.reduce((sum, child) => sum + countDeviations(child, values), 0)
 }

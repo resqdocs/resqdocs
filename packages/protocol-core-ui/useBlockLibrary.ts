@@ -47,7 +47,7 @@ function create() {
       }
     }
     const id = newBlockId()
-    const title = name.trim() || 'Baustein'
+    const title = name.trim() || 'Protokollbaustein'
     const block: Container = { ...container, id, title }
     blocks.value = [...blocks.value, block] // optimistisch (Reihenfolge = created_at ASC)
     try {
@@ -71,12 +71,12 @@ function create() {
     }
   }
 
-  /** Import mit „Überschreiben“: Inhalt eines vorhandenen gespeicherten Abschnitts ersetzen (id bleibt, damit er
+  /** Import mit „Überschreiben“: Inhalt eines vorhandenen Protokollbausteins ersetzen (id bleibt, damit er
    *  an seiner Stelle in der Liste bleibt). Kein vorhandener Abschnitt mit dieser id -> Fehler, nichts angelegt. */
   async function replaceBlock(id: string, container: Container, name: string): Promise<SaveBausteinOutcome> {
     const cur = blocks.value.find((b) => b.id === id)
     if (!cur) return { ok: false, error: 'Der zu ersetzende Abschnitt ist nicht mehr da.' }
-    const title = name.trim() || cur.title || 'Baustein'
+    const title = name.trim() || cur.title || 'Protokollbaustein'
     const updated: Container = { ...container, id, title }
     blocks.value = blocks.value.map((b) => (b.id === id ? updated : b))
     try {

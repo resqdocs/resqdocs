@@ -18,9 +18,16 @@ import { parseDraft, touchDraft } from './caseDraft.ts'
 import { compareVersions } from './version.ts'
 
 const DIR = new URL('./__fixtures__/case-drafts/', import.meta.url)
+// <version>.json oder <version>-<zusatz>.json (Ergänzung innerhalb derselben, noch nicht veröffentlichten Version,
+// z. B. 3.0.0-zusatz.json): Ergänzungen sortieren hinter die Grunddatei, die neueste Datei steht zuletzt.
+const FIXTURE = /^(\d+\.\d+\.\d+)(-[\w-]+)?\.json$/
 const files = readdirSync(DIR)
-  .filter((f) => /^\d+\.\d+\.\d+\.json$/.test(f))
-  .sort((a, b) => compareVersions(a.replace('.json', ''), b.replace('.json', '')))
+  .filter((f) => FIXTURE.test(f))
+  .sort((a, b) => {
+    const [, va, sa = ''] = a.match(FIXTURE)!
+    const [, vb, sb = ''] = b.match(FIXTURE)!
+    return compareVersions(va, vb) || (sa === sb ? 0 : sa === '' ? -1 : sb === '' ? 1 : sa.localeCompare(sb))
+  })
 const load = (f: string): Record<string, unknown> => JSON.parse(readFileSync(new URL(f, DIR), 'utf8'))
 
 test('es gibt mindestens einen Entwurf einer veröffentlichten Version', () => {
@@ -72,4 +79,45 @@ test('neuester Entwurf deckt jeden Zustand und jeden Wiederherstellungs-Puffer a
   // Kontakt-Rollen: der Anlass dieses Tests.
   const rollen = new Set(fills.flatMap((x) => ((x.rows as Record<string, unknown>[] | undefined) ?? []).map((r) => r.rolle)))
   for (const r of ['Hausarzt', 'Facharzt', 'Angehöriger', 'Betreuer']) assert.ok(rollen.has(r), `Rolle ${r} fehlt`)
+  // Eigener Text eines Lückentexts (ab 3.0.0): an, ruhend und bei „nicht erhoben“ - mit allen Feldern.
+  const own = (x: Record<string, unknown>): Record<string, unknown> | null => (x.own && typeof x.own === 'object' ? (x.own as Record<string, unknown>) : null)
+  assert.ok(has((x) => x.state === 'confirmed' && own(x)?.on === true))
+  assert.ok(has((x) => x.state === 'confirmed' && own(x)?.on === false))
+  assert.ok(has((x) => x.state === 'excluded' && !!own(x)))
+  for (const k of ['text', 'on', 'basis', 'defaults', 'open']) assert.ok(has((x) => !!own(x) && k in own(x)!), `own.${k} fehlt`)
+})
+
+test('Zusatz im Medikationsplan (ab 3.0.0): Markierungen und Diabetes-Typ überstehen das Update, Fremdwerte nicht', () => {
+  // Ergänzungen sortieren hinter die Grunddatei (3.0.0-zusatzwahl.json kam nach 3.0.0-zusatz.json dazu,
+  // 3.0.0-zusatzwahl-typoffen.json danach: „Typ offen“ ausdrücklich gewählt bestätigt den Diabetes-Vorschlag;
+  // 3.0.0-zusatzwahl-typoffen-klickreihenfolge.json zuletzt: Mehrfachauswahl in Klick-Reihenfolge gespeichert).
+  assert.deepEqual(files.slice(-6), ['3.0.0.json', '3.0.0-zusatz.json', '3.0.0-zusatzwahl.json', '3.0.0-zusatzwahl-typoffen.json', '3.0.0-zusatzwahl-typoffen-klickreihenfolge.json', '3.0.0-zusatzwahl-typoffen-klickreihenfolge-heparin.json'], 'Ergänzung sortiert hinter die Grunddatei')
+  const newest = load(files[files.length - 1]) as { values: Record<string, Record<string, unknown>> }
+  const fills = Object.values(newest.values)
+  const typen = new Set(fills.map((x) => x.diabetesTyp).filter(Boolean))
+  for (const t of ['offen', 'typ1', 'typ2', 'andere', 'gestation']) assert.ok(typen.has(t), `diabetesTyp ${t} fehlt`)
+  // Die Bestätigung („Typ offen“ gewählt) übersteht Update und Neustart: nur aus einem Antidiabetikum steht der
+  // Diabetes damit weiter im Protokolltext.
+  assert.deepEqual(parseDraft(newest)!.values['fn-medikamente-typoffen'], newest.values['fn-medikamente-typoffen'])
+  const rows = fills.flatMap((x) => (x.rows as Record<string, unknown>[] | undefined) ?? [])
+  for (const v of ['noak', 'vka', 'heparin', 'thrombozytenhemmer']) assert.ok(rows.some((r) => r.blutverduennung === v), v)
+  for (const v of ['insulin', 'antidiabetikum']) assert.ok(rows.some((r) => r.diabetes === v), v)
+  // Unbekannte Werte fallen weg (Allowlist), der Rest der Zeile bleibt.
+  const raw = { ...load('3.0.0.json'), values: { m: { state: 'function', rows: [{ name: 'X', blutverduennung: 'marcumar', diabetes: 'ja' }], diabetesTyp: 'typ3' } } }
+  const d = parseDraft(raw)!
+  assert.deepEqual(d.values.m, { state: 'function', rows: [{ name: 'X' }] })
+})
+
+// Maintainer 2026-12-08: „nur aktiv Gewähltes zählt“. Ob der Zusatz an einer Zeile selbst angetippt wurde, übersteht
+// Neustart und Update; ältere Entwürfe ohne die Angabe bleiben gültig (Zeile gilt dann als nie berührt).
+test('Zusatz selbst gewählt (ab 3.0.0): Merker übersteht das Update, nur echte Wahrheitswerte, alte Zeilen ohne Merker', () => {
+  const newest = load(files[files.length - 1]) as { values: Record<string, { rows?: Record<string, unknown>[] }> }
+  const rows = Object.values(newest.values).flatMap((x) => x.rows ?? [])
+  assert.ok(rows.some((r) => r.blutverduennungGewaehlt === true && r.blutverduennung === undefined), 'bewusstes „nein“')
+  assert.ok(rows.some((r) => r.diabetesGewaehlt === true && r.diabetes === 'antidiabetikum'))
+  const raw = { ...load('3.0.0.json'), values: { m: { state: 'function', rows: [{ name: 'X', blutverduennungGewaehlt: 'ja', diabetesGewaehlt: 1 }, { name: 'Y', diabetesGewaehlt: true }] } } }
+  assert.deepEqual(parseDraft(raw)!.values.m, { state: 'function', rows: [{ name: 'X' }, { name: 'Y', diabetesGewaehlt: true }] })
+  // Ein Merker allein ist keine Eingabe: eine sonst leere Zeile entfällt weiter.
+  const leer = { ...load('3.0.0.json'), values: { m: { state: 'function', rows: [{ name: '', blutverduennungGewaehlt: true }] } } }
+  assert.deepEqual(parseDraft(leer)!.values.m, { state: 'function', rows: [] })
 })

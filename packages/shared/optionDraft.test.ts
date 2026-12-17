@@ -3,8 +3,10 @@
 // Optionen-Editor: Arbeitsliste, Übernehmen und Verweise im Baum.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { Container, Field } from './model.ts'
+import type { Container, Field, FieldFill } from './model.ts'
 import { findNode } from './creator.ts'
+import { render } from './render.ts'
+import { guardedCondition, resolveDefaults, syncDependencies } from './dependencies.ts'
 import {
   addEmptyRow,
   addLines,
@@ -255,4 +257,55 @@ test('„Eigener Wert startet leer“: Freitext-Feld wird Auswahl ohne „indivi
   assert.ok('customStartEmpty' in patch && patch.customStartEmpty === undefined)
   const mitIndividuell = planOptionEdit(tree({ ...f, allowCustom: true }), 'ekg', d).fieldPatch
   assert.equal('customStartEmpty' in mitIndividuell, false)
+})
+
+test('Umbenennen und Löschen ziehen auch verneinte Optionen (notOptions) mit', () => {
+  const nichtStemi: Field = { type: 'field', id: 'nicht', dependsOn: { conditions: [{ fieldId: 'ekg', options: [], notOptions: ['ST-Hebungen', 'Vorhofflimmern'] }] }, defaultExcluded: true }
+  const root: Container = { ...tree(), children: [...tree().children, nichtStemi] }
+  let d = draftFromField(ekg, keys())
+  d = setRowText(d, 'k2', 'ST-Hebungen (STEMI)')
+  d = removeRows(d, ['k1'])
+  const plan = planOptionEdit(root, 'ekg', d)
+  assert.ok(plan.affected.some((a) => a.id === 'nicht' && a.options.includes('Vorhofflimmern')), 'Löschen nennt die verneinte Bedingung')
+  const c = fieldOf(applyOptionEdit(root, 'ekg', plan), 'nicht').dependsOn?.conditions[0]
+  assert.deepEqual(c?.notOptions, ['ST-Hebungen (STEMI)'])
+  assert.deepEqual(c?.options, [], 'options bleibt, wie es war (den Platzhalter setzt der Bedingungs-Editor)')
+})
+
+test('Verneinte Bedingung, deren Optionen alle entfernt werden, trifft nie mehr zu (wie eine positive)', () => {
+  const bew: Field = { type: 'field', id: 'bew', title: 'Bewusstsein', showTitle: true, heading: { prefix: '', suffix: ': ', fill: '', width: 0, fillMode: 'inclusive' }, options: ['wach', 'somnolent', 'komatös'] }
+  const h = { prefix: '', suffix: ': ', fill: '', width: 0, fillMode: 'inclusive' as const }
+  const out = (root: Container, v: Record<string, FieldFill> = {}): string => {
+    const vals = syncDependencies(root, v)
+    return render(resolveDefaults(root, vals), vals)
+  }
+  const ohneWach = (root: Container): Container => {
+    const d = draftFromField(bew, keys())
+    const plan = planOptionEdit(root, 'bew', removeRows(d, [d.rows.find((r) => r.text === 'wach')!.key]))
+    assert.ok(plan.affected.length, 'das Fenster nennt die Regel')
+    return applyOptionEdit(root, 'bew', plan)
+  }
+  // Erscheinen-Regel „Bewusstsein ist nicht wach“, positiv zum Vergleich
+  const hinweis = (cond: object): Field => ({ type: 'field', id: 'gcs', title: 'Hinweis', showTitle: true, heading: h, default: 'Bewusstsein eingeschränkt', defaultExcluded: true, dependsOn: { conditions: [guardedCondition({ fieldId: 'bew', ...cond } as never)] } })
+  for (const cond of [{ options: [], notOptions: ['wach'] }, { options: ['wach'] }]) {
+    const root: Container = { type: 'container', id: 'r', children: [bew, hinweis(cond)] }
+    const nachher = ohneWach(root)
+    // vorher (verneint): „Bewusstsein: somnolent\nHinweis: Bewusstsein eingeschränkt“ ohne jede Eingabe
+    assert.equal(out(nachher), 'Bewusstsein: somnolent', JSON.stringify(cond))
+    assert.equal(out(nachher, { bew: { state: 'custom', value: 'komatös' } }), 'Bewusstsein: komatös', JSON.stringify(cond))
+  }
+  // Standardwert-Regel „wenn Bewusstsein nicht wach, Atemweg gefährdet“
+  const atemweg: Field = { type: 'field', id: 'ab', title: 'Atemweg', showTitle: true, heading: h, options: ['frei', 'gefährdet'], defaultWhen: [{ ...guardedCondition({ fieldId: 'bew', options: [], notOptions: ['wach'] }), value: 'gefährdet' }] }
+  const root: Container = { type: 'container', id: 'r', children: [bew, atemweg] }
+  assert.equal(out(root, { bew: { state: 'custom', value: 'somnolent' } }), 'Bewusstsein: somnolent\nAtemweg: gefährdet', 'vor dem Entfernen wirkt die Regel')
+  // vorher: „Bewusstsein: somnolent\nAtemweg: gefährdet“ schon ohne Eingabe
+  assert.equal(out(ohneWach(root)), 'Bewusstsein: somnolent\nAtemweg: frei')
+  // Neue Option mit ähnlichem Text („wach, orientiert“): die Regel greift auch dort nicht
+  const plus = ohneWach({ type: 'container', id: 'r', children: [bew, hinweis({ options: [], notOptions: ['wach'] })] })
+  const mitNeu: Container = { ...plus, children: [{ ...(plus.children[0] as Field), options: ['somnolent', 'komatös', 'wach, orientiert'] }, plus.children[1]] }
+  assert.equal(out(mitNeu, { bew: { state: 'custom', value: 'wach, orientiert' } }), 'Bewusstsein: wach, orientiert')
+  // Nur eine von mehreren verneinten Optionen entfernt: die übrige wirkt weiter
+  const zwei = ohneWach({ type: 'container', id: 'r', children: [bew, hinweis({ options: [], notOptions: ['wach', 'somnolent'] })] })
+  assert.equal(out(zwei, { bew: { state: 'custom', value: 'komatös' } }), 'Bewusstsein: komatös\nHinweis: Bewusstsein eingeschränkt')
+  assert.equal(out(zwei, { bew: { state: 'custom', value: 'somnolent' } }), 'Bewusstsein: somnolent')
 })

@@ -54,12 +54,12 @@ async function dismiss(): Promise<void> {
     </span>
     <div class="flex min-w-0 flex-1 flex-col gap-2">
       <p class="text-sm">
-        <strong>Erste Vorlage?</strong> Am schnellsten geht es mit dem KI-Tool: Dein eigener KI-Assistent (ChatGPT, Claude, Gemini) fragt
-        alles Schritt für Schritt ab und liefert die fertige Vorlage zum Import.
+        <strong>Erste Protokollvorlage?</strong> Am schnellsten geht es mit dem KI-Tool: Dein eigener KI-Assistent (ChatGPT, Claude, Gemini) fragt
+        alles Schritt für Schritt ab und liefert die fertige Protokollvorlage zum Import.
       </p>
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <a draggable="false" :href="aiUrl" target="_blank" rel="noopener" class="btn btn-primary btn-sm min-h-11">KI-Tool öffnen</a>
-        <span class="text-xs text-base-content/75">Import danach: „Aus Datei importieren…“ unter der Liste der Vorlagen</span>
+        <span class="text-xs text-base-content/75">Import danach: „Aus Datei importieren…“ unter der Liste der Protokollvorlagen</span>
       </div>
     </div>
     <button type="button" class="btn btn-ghost btn-sm btn-circle min-h-11 min-w-11" aria-label="Hinweis ausblenden" @click="dismiss">✕</button>

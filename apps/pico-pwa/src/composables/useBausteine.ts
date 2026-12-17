@@ -102,7 +102,7 @@ function create() {
   async function addSnippet(): Promise<string> {
     const id = createUniqueId('snippet', new Set(snippets.value.map((s) => s.id)))
     const ts = nowIso()
-    const snippet = { id, title: 'Neuer Textbaustein', text: '', createdAt: ts, updatedAt: ts }
+    const snippet = { id, title: 'Neue Textvorlage', text: '', createdAt: ts, updatedAt: ts }
     snippets.value = [...snippets.value, snippet]
     try {
       await storage.getLibraryRepository().saveSnippet(snippet)
@@ -117,7 +117,7 @@ function create() {
     // Vor dem Anlegen sicherstellen, dass die Liste geladen ist: createUniqueId ist DETERMINISTISCH
     // (snippet, snippet-2, …). Ohne geladene ids liefert es bei leerer Liste „snippet" und
     // saveSnippet (INSERT OR REPLACE) wuerde ein bestehendes DB-Snippet ueberschreiben. Der Import kann
-    // von ausserhalb des Bausteine-Tabs kommen (Vorlagen-Sheet / Cross-Routing), wo noch nichts geladen ist.
+    // von ausserhalb der Gruppen im Tab Vorlagen kommen (Vorlagen-Sheet / Cross-Routing), wo noch nichts geladen ist.
     if (!loaded.value) {
       try {
         await reload()
@@ -132,7 +132,7 @@ function create() {
       ? createUniqueId('snippet', new Set(snippets.value.map((s) => s.id)))
       : `snippet-imp-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`
     const ts = nowIso()
-    const snippet = { id, title: title.trim() || 'Importierter Textbaustein', text, createdAt: ts, updatedAt: ts }
+    const snippet = { id, title: title.trim() || 'Importierte Textvorlage', text, createdAt: ts, updatedAt: ts }
     snippets.value = [...snippets.value, snippet]
     try {
       await storage.getLibraryRepository().saveSnippet(snippet)
@@ -146,7 +146,7 @@ function create() {
   async function updateSnippet(id: string, patch: { title?: string; text?: string }, opts: { strict?: boolean } = {}): Promise<void> {
     const cur = snippets.value.find((s) => s.id === id)
     if (!cur) {
-      if (opts.strict) throw new Error('Textbaustein nicht gefunden.')
+      if (opts.strict) throw new Error('Textvorlage nicht gefunden.')
       return
     }
     const updated = { ...cur, ...patch, updatedAt: nowIso() }

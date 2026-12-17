@@ -55,3 +55,10 @@ test('packageScanRow: Wirkstoff vor Bezeichnung, Stärke als eigenes Feld, Platz
   assert.deepEqual(packageScanRow('01234567', null, () => null), { name: 'PZN 01234567', staerke: undefined, pzn: '01234567' })
   assert.equal(packageScanRow('01234567', { wirkstoff: '', label: '', staerke: '' }, resolve).name, 'Ibuprofen (PZN 01234567, community/ungeprüft)')
 })
+
+test('packageScanRow/zusatzFromLibrary: Zusatz aus der Bibliothek an die Zeile, nur feste Werte, „nein“ fehlt', async () => {
+  const { packageScanRow, zusatzFromLibrary } = await import('./packageScan.ts')
+  assert.deepEqual(packageScanRow('01234567', { wirkstoff: 'Apixaban', staerke: '5 mg', blutverduennung: 'noak', diabetes: '' }, () => null), { name: 'Apixaban', staerke: '5 mg', pzn: '01234567', blutverduennung: 'noak' })
+  assert.deepEqual(zusatzFromLibrary({ blutverduennung: 'Heparin', diabetes: 'insulin' }), { diabetes: 'insulin' })
+  assert.deepEqual(zusatzFromLibrary(null), {})
+})

@@ -18,8 +18,8 @@ export type DetectResult =
   | { ok: true; kind: 'protocol'; tree: Container; needs?: Needs }
   | { ok: true; kind: 'block'; tree: Container }
   | { ok: true; kind: 'snippet'; snippet: SnippetPayload }
-  // Sammlung: JSON-Liste von Einzel-Hüllen - Vorlagen, seit collectionIO auch gespeicherte Abschnitte und
-  // Textbausteine (so exportieren „Alle“ im Online-Editor und das Teilen mehrerer Teile in der App)
+  // Sammlung: JSON-Liste von Einzel-Hüllen - Vorlagen, seit collectionIO auch Protokollbausteine und
+  // Textvorlagen (so exportieren „Alle“ im Online-Editor und das Teilen mehrerer Teile in der App)
   | { ok: true; kind: 'bundle'; trees: Container[]; blocks: Container[]; snippets: SnippetPayload[]; needs?: Needs }
   // Fehler: kind gesetzt, wenn das Schema ERKANNT wurde, der Parser aber ablehnt (z. B. Version zu neu)
   // -> die UI kann "Vorlage erkannt, aber ..." statt eines nackten Schema-Fehlers zeigen.
@@ -27,7 +27,7 @@ export type DetectResult =
 
 /** Nutzer-sichtbares Substantiv fuer den erkannten Typ (Meldung „Als <…> importiert"). */
 export function kindNoun(k: DetectedKind): string {
-  return k === 'protocol' ? 'Vorlage' : k === 'block' ? 'Gespeicherter Abschnitt' : k === 'bundle' ? 'Sammlung' : 'Textbaustein'
+  return k === 'protocol' ? 'Protokollvorlage' : k === 'block' ? 'Protokollbaustein' : k === 'bundle' ? 'Sammlung' : 'Textvorlage'
 }
 
 /** JSON am schema-Feld erkennen und mit dem passenden Parser parsen. Reicht tree/snippet 1:1 durch. */
@@ -59,8 +59,8 @@ export function detectAndParse(json: string): DetectResult {
 }
 
 /**
- * Sammlung: jeden Eintrag einzeln mit dem bestehenden Parser seiner Art prüfen (Vorlage, gespeicherter Abschnitt,
- * Textbaustein). Alles oder nichts - ein fehlerhafter Eintrag wird mit seiner Position gemeldet, statt still nur
+ * Sammlung: jeden Eintrag einzeln mit dem bestehenden Parser seiner Art prüfen (Vorlage, Protokollbaustein,
+ * Textvorlage). Alles oder nichts - ein fehlerhafter Eintrag wird mit seiner Position gemeldet, statt still nur
  * einen Teil zu übernehmen.
  */
 function parseBundle(items: unknown[]): DetectResult {
@@ -75,19 +75,19 @@ function parseBundle(items: unknown[]): DetectResult {
     const json = JSON.stringify(item)
     if (schema === PROTOCOL_SCHEMA) {
       const r = parseTemplate(json)
-      if (!r.ok) return { ok: false, kind: 'bundle', error: `${pos} (Vorlage): ${r.error}` }
+      if (!r.ok) return { ok: false, kind: 'bundle', error: `${pos} (Protokollvorlage): ${r.error}` }
       trees.push(r.tree)
       allNeeds.push(r.needs)
     } else if (schema === BLOCK_SCHEMA) {
       const r = parseBlock(json)
-      if (!r.ok) return { ok: false, kind: 'bundle', error: `${pos} (gespeicherter Abschnitt): ${r.error}` }
+      if (!r.ok) return { ok: false, kind: 'bundle', error: `${pos} (Protokollbaustein): ${r.error}` }
       blocks.push(r.tree)
     } else if (schema === SNIPPET_SCHEMA) {
       const r = parseSnippet(json)
-      if (!r.ok) return { ok: false, kind: 'bundle', error: `${pos} (Textbaustein): ${r.error}` }
+      if (!r.ok) return { ok: false, kind: 'bundle', error: `${pos} (Textvorlage): ${r.error}` }
       snippets.push(r.snippet)
     } else {
-      return { ok: false, kind: 'bundle', error: `${pos} ist keine ResQDocs-Vorlage, kein gespeicherter Abschnitt und kein Textbaustein.` }
+      return { ok: false, kind: 'bundle', error: `${pos} ist keine ResQDocs-Protokollvorlage, kein Protokollbaustein und keine Textvorlage.` }
     }
   }
   const needs = mergeNeeds(allNeeds)

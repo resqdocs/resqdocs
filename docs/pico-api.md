@@ -27,6 +27,74 @@
   (Fremd-Uploads scheitern an der Verifikation; DoS durch sinnlose Uploads = akzeptiertes Restrisiko).
 - **Seam:** Token-Option später in `usePicoApi` nachrüstbar, falls ein Deployment sie braucht.
 
+## Kopplung und Anmeldung (ab Firmware 0.6 / API 0.4.0, Testbau ble-test-8)
+
+Ein Handy wird einmal mit der Bridge gekoppelt; danach meldet es jeden Auftrag an. Gilt für WLAN und Bluetooth.
+
+- **Rollen:** Je Bridge genau **ein Verwalter** (dauerhaft, in der App „Als meine Bridge“, 365 Tage) und bis zu
+  **8 Gäste** (14 h; Besatzung einer Fahrzeug-Bridge mit eigenen Handys, geliehene Bridge). Die erste dauerhafte
+  Kopplung einer Bridge ohne Verwalter macht dieses Handy zum Verwalter. Ist die Gästeliste voll, ersetzt der neue
+  Gast den ältesten, nie den Verwalter. Alles liegt in `/kopplung.bin` (LittleFS, atomar über `.tmp` + rename) und
+  übersteht Ausstecken und Firmware-Update; abgelegter Text und Name werden nie angefasst.
+- **Koppeln:** App erzeugt ein P-256-Schlüsselpaar und sendet `POST /pair { pub, ts, label?, temp? }` (`pub` = 65 Byte
+  Base64, `ts` = Handy-Zeit in Unix-Sekunden, `temp: 1` = als Gast). Ohne plausible Zeit (vor 2026-12-01 oder ab 2100)
+  `400 invalid_time`. Als Verwalter bei schon vorhandenem Verwalter: nur mit dessen Anmeldung (`X-RQ-Auth` mit dem
+  bisherigen Schlüssel, auch nach Ablauf der 365 Tage), sonst `409 admin_exists`. Die Bridge antwortet
+  `202 { state:"pending", windowMs:30000 }` und lässt die LED blinken. Erst ein **langer Knopfdruck (3–8 s, LED leuchtet
+  dauerhaft = loslassen)** bestätigt. Die App fragt `POST /pair/poll { pub }` ab, bis
+  `{ state:"confirmed", phoneId, bridgePub, bridgeId, temp, createdTs }` kommt. Schlüssel auf beiden Seiten:
+  `HKDF-SHA256(salt="ResQDocs-Pair-v2", ikm=ECDH-X, info=phonePub‖bridgePub‖createdTs(uint32 BE), L=32)`. Die Zeit
+  steckt im Schlüssel: Wird sie unterwegs geändert, passen die Schlüssel nicht. Eine zweite, andere Anfrage im Fenster
+  sperrt die Bestätigung (`409 pair_conflict` bzw. `state:"conflict"`). Nach dem Knopfdruck ist die Bridge sofort frei
+  für die nächste Kopplung und den Reset; das Ergebnis bleibt 60 s für genau diesen `pub` abrufbar, auch als
+  `{ state:"failed", reason:"storage"|"admin_exists"|"key" }`. Ohne LittleFS: `pairing.supported=false`, `/pair` → `503 fs_error`.
+- **Knopf:** kurz (≤ 1,5 s) tippt wie bisher den abgelegten Text bzw. bricht das Tippen ab und koppelt nie;
+  lang (3–8 s) bestätigt nur eine offene Anfrage; sehr lang (≥ 10 s) ohne offene Anfrage löscht alle Kopplungen und
+  die gelernte Zeit (abgelegter Text und Name bleiben). Dazwischen liegende Haltedauern bewirken nichts. Ein Halten,
+  das als Bestätigung beim Ablegen/Holen/Entfernen des Textes dient, zählt nie als Geste.
+- **Anmeldung (v2):** Kopfzeile `X-RQ-Auth: v2 <phoneId> <zähler> <ts> <mac>` mit
+  `mac = HMAC-SHA256(key, "RQ2\n" + nonce + "\n" + zähler + "\n" + ts + "\n" + METHODE + "\n" + PFAD + "\n" + hex(SHA-256(body)))`,
+  gekürzt auf 16 Byte, Base64url. `nonce` von `GET /auth/nonce` (neu bei jedem Start der Bridge), Zähler je Handy
+  aufsteigend (Fenster 32), `ts` = aktuelle Handy-Zeit. Ohne gültige Anmeldung:
+  `401 { error:"auth_required"|"auth_failed"|"auth_expired", nonce }`; bei schon verbrauchtem Zähler zusätzlich
+  `reason:"replay", ctr:<höchster>` (nur nach gültigem MAC), die App setzt dahinter fort; bei unbekannter Kennung
+  `reason:"unknown_phone"` (Bridge zurückgesetzt: die App entfernt ihre veraltete Kopplung nach Rückfrage). Eine
+  angemeldete Verwalter-Anfrage (`POST /pair` ohne `temp`) eines Handys, dessen Kennung die Bridge nicht kennt oder das
+  hier nur Gast ist: `409 admin_exists, reason:"not_admin"` (nur dann bietet die App an, ihre Verwalter-Kopplung zu
+  entfernen). Ab ble-test-9: Falscher MAC (typisch die Nonce von vor dem Einstecken) oder ein schon verbrauchter
+  Zähler ergibt dort `401 auth_failed` mit neuer Nonce (bzw. `reason:"replay"`), die App wiederholt still; bis
+  ble-test-8 kam dafür fälschlich `not_admin`. v1 (ble-test-1) wird nicht mehr angenommen.
+- **Lebensdauer:** Die Bridge hat keine Uhr. Verwalter: abgelehnt (`auth_expired`), wenn seine eigene `ts` mehr als
+  365 Tage + 1 Tag nach `createdTs` liegt; nur seine eigenen Zeiten zählen. Gast: abgelehnt, wenn seine eigene `ts` mehr
+  als 14 h + 5 min nach `createdTs` liegt; gelöscht, sobald irgendein gekoppeltes Handy eine Zeit meldet, die mehr als
+  14 h + 15 min danach liegt. Gelernte Zeit nur aus angemeldeten Aufträgen, nur steigend, höchstens 400 Tage Sprung,
+  gespeichert höchstens stündlich; eine neue Kopplung (Knopf) setzt sie auf die Zeit des koppelnden Handys zurück.
+- **Verwalten (angemeldet):** `GET /pair/list` (nur Verwalter) → `{ admin, guests:[{ phoneId, label, createdTs }] }`,
+  sonst `403 admin_only`. `POST /pair/remove { phoneId }`: Verwalter jede Kopplung, Gast nur die eigene; die eigene
+  Kopplung des Verwalters entfernen = Verwaltung abgeben. Keine Schlüssel in Antworten.
+- **Wann nötig:** über Bluetooth immer; im WLAN, sobald mindestens ein Handy gekoppelt ist. Ohne Kopplung arbeitet
+  die Bridge im WLAN wie bisher. Offen bleiben `/health`, `/status`, `/auth/nonce`, `/pair`, `/pair/poll`.
+- **`GET /status`** meldet zusätzlich `bridgeId` (Chip-Kennung, bleibt beim Umbenennen), `bssid` (BSSID des
+  Bridge-WLANs, `aa:bb:cc:dd:ee:ff`), `fwVariant` und `pairing { supported, paired, admin, guests, required }`.
+- **Serial (Fehlersuche, keine Inhalte):** `selftest` (Krypto in 4 Teilen inkl. Kopplungsvektor der App),
+  `kopplung?` (Rollen, Zeiten, gelernte Zeit), `ble?` (Verbindung, MTU, Zähler), `bssid?`.
+
+## Bluetooth LE (ab Firmware 0.6, Testbau)
+
+Gleiche Aufträge wie über HTTP, in einem eigenen GATT-Dienst `7f1a0001-5c3e-4d2a-9b6e-2f4c8d1e0a57`:
+RX `…0002` (Write, Handy → Bridge), TX `…0003` (Notify, Bridge → Handy). Werbung nur mit dem Namen
+`ResQDocs-<id>` (ab 18 Zeichen nach `ResQDocs-` gekürzt, 31-Byte-Grenze). Nachrichten in Rahmen: Byte 0 Flags (0x01
+erster, 0x02 letzter), Byte 1 Laufnummer, im ersten Rahmen Byte 2–5 Gesamtlänge (uint32 LE), höchstens 57344 Byte.
+Umschlag: Auftrag `RQ1 <METHODE> <PFAD>\n[Auth: …\n][Id: <zahl>\n]\n<Body>`, Antwort
+`RQ1 <STATUS>\nType: <content-type>\n[Id: <zahl>\n]\n<Body>`; die Antwort wiederholt die Id, die App verwirft fremde
+(verspätete) Antworten; nach der ersten Antwort mit Id auch Antworten ohne Id. Ein kaputter Auftrag bekommt
+`400 bad_frame` mit seiner Id, wenn sie im ersten Rahmen lesbar war. Wiederholt die App einen Auftrag mit derselben Id
+und denselben Bytes innerhalb von 60 s (keine Antwort bekommen), antwortet die Bridge wie beim ersten Mal und führt
+ihn nicht erneut aus. Nach einem kaputten Rahmen verwirft die Bridge bis zum nächsten ersten Rahmen und antwortet
+einmal `400 bad_frame`. Nur eine Verbindung zur Zeit (BTstack: eine Peripherie-Verbindung; solange ein Handy verbunden
+ist, wirbt die Bridge nicht); die App trennt 120 s nach dem letzten Auftrag (nie mitten in einem), im Hintergrund und beim Wechsel auf WLAN. Kein Bonding im Betriebssystem; geschützt wird über die Kopplung oben. Firmware:
+`BleLink.h`, `TunnelFrame.h`; App: `src/pico/ble/`.
+
 ## Einstellungen (eigener Settings-Bereich)
 
 - **App-Einstellungen** (lokal, `@capacitor/preferences`): **Default-`os`**, UI-Präferenzen. Die App sendet das

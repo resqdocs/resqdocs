@@ -64,7 +64,8 @@ export const HAPTIC_EVENTS = {
 export type HapticEvent = keyof typeof HAPTIC_EVENTS
 
 export function isHapticEvent(name: unknown): name is HapticEvent {
-  return typeof name === 'string' && Object.hasOwn(HAPTIC_EVENTS, name)
+  // hasOwnProperty statt Object.hasOwn: läuft auch in WebViews vor Chrome 93 (Fehlerbericht OnePlus 8 Pro, WebView 90).
+  return typeof name === 'string' && Object.prototype.hasOwnProperty.call(HAPTIC_EVENTS, name)
 }
 
 /** Welche Rückmeldung ein Ereignis bei dieser Stufe gibt; null = keine. */

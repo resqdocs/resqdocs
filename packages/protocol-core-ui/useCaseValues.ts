@@ -3,16 +3,34 @@
 // Definition (Field.default) und wird erst im Renderer aufgeloest - hier stehen nur Abweichungen.
 // (quellenbelegt: SurveyJS survey.data keyed by name, JSONForms data getrennt von der UI.)
 
-import { ref } from 'vue'
-import type { FieldFill, FunctionRow } from '@resqdocs/protocol-core/model'
+import { hasInjectionContext, inject, provide, ref, type InjectionKey, type Ref } from 'vue'
+import type { ClozeOwn, FieldFill, FunctionRow } from '@resqdocs/protocol-core/model'
 import { defaultFill, cycleFill, functionStatus } from '@resqdocs/protocol-core/fill'
+import { clozeOwnOf } from '@resqdocs/protocol-core/clozeOwn'
 
-const values = ref<Record<string, FieldFill>>({})
+const caseStore = ref<Record<string, FieldFill>>({})
 // Zählt hoch, sobald die Werte als Ganzes ersetzt werden (neuer Einsatz, wiederhergestellter Entwurf). Wer Werte
 // kurz zurückhält (Rückgängig nach dem Löschen eines Felds), gibt sie nur in denselben Einsatz zurück.
-const epoch = ref(0)
+const caseEpoch = ref(0)
+
+/** Eigener Werte-Speicher für einen Teilbaum der Oberfläche. Das Ausfüll-Fenster einer Textvorlage nutzt so die
+ *  Bauteile des Lückentexts, ohne dass seine Lücken in die Werte des Einsatzes geraten (Einsatzentwurf, Protokolltext). */
+const localValuesKey: InjectionKey<{ values: Ref<Record<string, FieldFill>>; epoch: Ref<number> }> = Symbol('lokale Werte')
+export function provideLocalCaseValues(values: Ref<Record<string, FieldFill>>): void {
+  provide(localValuesKey, { values, epoch: ref(0) })
+}
+
+type FunctionFill = Extract<FieldFill, { state: 'function' }>
+/** Diabetes-Typ des Medikationsplans (Block „Zusatz“) bleibt beim Ändern von Zeilen, Status und Freitext stehen. */
+function keepTyp(fill: FunctionFill, prev: FieldFill | undefined): FunctionFill {
+  return prev?.state === 'function' && prev.diabetesTyp ? { ...fill, diabetesTyp: prev.diabetesTyp } : fill
+}
 
 export function useCaseValues() {
+  // Ohne eigenen Speicher darüber (der Normalfall) gelten die Werte des Einsatzes.
+  const local = hasInjectionContext() ? inject(localValuesKey, null) : null
+  const values = local?.values ?? caseStore
+  const epoch = local?.epoch ?? caseEpoch
   return {
     values,
     epoch,
@@ -72,7 +90,15 @@ export function useCaseValues() {
     toggleExcluded(id: string, node?: { defaultExcluded?: boolean } | null): void {
       const current = values.value[id] ?? defaultFill(node)
       const next: FieldFill = current.state === 'excluded' ? { state: 'confirmed' } : { state: 'excluded' }
-      values.value = { ...values.value, [id]: next }
+      // Eigener Text eines Lückentexts ruht mit und kommt beim Wiedereinschalten unverändert zurück.
+      const own = clozeOwnOf(current)
+      values.value = { ...values.value, [id]: own ? { ...next, own } : next }
+    },
+    /** Eigenen Text eines Lückentext-Abschnitts setzen (clozeOwn.ts): Ein-/Ausschalten, Tippen, neu Übernehmen.
+     *  Der Zustand erhoben/nicht erhoben bleibt; der Eintrag gilt danach als Eingabe des Anwenders (ohne auto). */
+    setClozeOwn(id: string, node: { defaultExcluded?: boolean } | null, own: ClozeOwn): void {
+      const current = values.value[id] ?? defaultFill(node)
+      values.value = { ...values.value, [id]: { state: current.state === 'excluded' ? 'excluded' : 'confirmed', own } }
     },
     /** id umbenannt -> Wert mit-migrieren (alter Key -> neuer Key), sonst verwaist er. */
     rename(oldId: string, newId: string): void {
@@ -102,11 +128,23 @@ export function useCaseValues() {
      *  (sonst wuerde jeder Zeilen-Edit/Scan sie still auf confirmed zuruecksetzen). */
     setRows(id: string, rows: FunctionRow[]): void {
       const p = values.value[id]
-      let fill: FieldFill
+      let fill: FunctionFill
       if (p?.state === 'function' && p.status === 'custom') fill = { state: 'function', rows, status: 'custom', text: p.text ?? '' }
       else if (p?.state === 'function' && p.status === 'excluded') fill = { state: 'function', rows, status: 'excluded' }
       else fill = { state: 'function', rows }
-      values.value = { ...values.value, [id]: fill }
+      values.value = { ...values.value, [id]: keepTyp(fill, p) }
+    },
+    /** Diabetes-Typ des Medikationsplans (Label „Diabetes“), '' = noch keiner gewählt ('offen' = „Typ offen“ gewählt). */
+    getDiabetesTyp(id: string): NonNullable<FunctionFill['diabetesTyp']> | '' {
+      const f = values.value[id]
+      return f?.state === 'function' ? (f.diabetesTyp ?? '') : ''
+    },
+    /** Diabetes-Typ setzen ('' = keiner gewählt), Zeilen, Status und Freitext bleiben. */
+    setDiabetesTyp(id: string, typ: NonNullable<FunctionFill['diabetesTyp']> | ''): void {
+      const f = values.value[id]
+      const base: FunctionFill = f?.state === 'function' ? { ...f } : { state: 'function', rows: [] }
+      delete base.diabetesTyp
+      values.value = { ...values.value, [id]: typ ? { ...base, diabetesTyp: typ } : base }
     },
     /** Funktions-Status lesen (confirmed/custom/excluded). Ohne Eintrag gilt der Ausgangszustand des
      *  Knotens (UNO Reverse: defaultExcluded startet auf „nicht erhoben"). Der Knoten ist Pflicht, damit
@@ -130,7 +168,7 @@ export function useCaseValues() {
     setFunctionStatus(id: string, status: 'confirmed' | 'custom' | 'excluded'): void {
       const f = values.value[id]
       const rows = f?.state === 'function' ? f.rows : []
-      let fill: FieldFill
+      let fill: FunctionFill
       if (status === 'confirmed') fill = { state: 'function', rows }
       else if (status === 'excluded') fill = { state: 'function', rows, status: 'excluded' }
       else fill = { state: 'function', rows, status: 'custom', text: f?.state === 'function' ? (f.text ?? '') : '' }
@@ -147,13 +185,13 @@ export function useCaseValues() {
       if (carried && status !== 'custom' && fill.state === 'function') {
         fill = { ...fill, prevText: carried }
       }
-      values.value = { ...values.value, [id]: fill }
+      values.value = { ...values.value, [id]: keepTyp(fill, f) }
     },
     /** Freitext setzen -> status=custom, ROWS erhaltend. */
     setFunctionText(id: string, text: string): void {
       const f = values.value[id]
       const rows = f?.state === 'function' ? f.rows : []
-      values.value = { ...values.value, [id]: { state: 'function', rows, status: 'custom', text } }
+      values.value = { ...values.value, [id]: keepTyp({ state: 'function', rows, status: 'custom', text }, f) }
     },
     /** Werte mehrerer ids entfernen (Knoten/Teilbaum aus der Vorlage geloescht -> verwaiste Werte raus). */
     drop(ids: string[]): void {

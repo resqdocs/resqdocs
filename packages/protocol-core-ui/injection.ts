@@ -23,6 +23,9 @@ export interface MedicationSuggestion {
   wirkstoff: string
   label: string
   staerke: string
+  /** Zusatz im Medikationsplan aus der Bibliothek ('' oder fehlt = nein). */
+  blutverduennung?: string
+  diabetes?: string
 }
 
 /** Scan im Medikationsplan. */
@@ -42,8 +45,13 @@ export interface MedplanScan {
    *  gibt es in der Liste keinen Knopf zum Übernehmen. */
   libraryEntry?(pzn: string): Promise<import('./packageScanResult.ts').LibraryEntryView | null>
   /** Genau EINE PZN in die eigene PZN-Bibliothek schreiben (bewusste Handlung, nie mehrere): neu aufnehmen oder den
-   *  vorhandenen Eintrag auf Name und Stärke der Zeile bringen. */
-  saveToLibrary?(pzn: string, name: string, staerke?: string): Promise<'added' | 'updated' | 'unchanged' | 'invalid'>
+   *  vorhandenen Eintrag auf Name und Stärke der Zeile bringen. `zusatz`: die angezeigten Angaben Blutverdünnung/
+   *  Diabetes der Zeile ('' = nein); nicht angegeben = in der Bibliothek unverändert. */
+  saveToLibrary?(pzn: string, name: string, staerke?: string, zusatz?: import('./packageScanResult.ts').ZusatzView): Promise<'added' | 'updated' | 'unchanged' | 'invalid'>
+  /** Einmalige Erklärung „Blutverdünnung und Diabetes“, bevor die Liste mit Zusatz zum ersten Mal aufgeht (Maintainer
+   *  2026-12-16). Schon gesehen: sofort 'open'. 'library' = die Person geht in die PZN-Bibliothek, die Liste bleibt zu.
+   *  canLeave: false in einem Fenster (Lückentext), das beim Wechsel in die Einstellungen offen bliebe: dann ohne „Zur PZN-Bibliothek“. */
+  zusatzIntro?(o?: { canLeave?: boolean }): Promise<'open' | 'library'>
 }
 
 export interface ListCapture {
@@ -56,14 +64,14 @@ export interface ListCapture {
 
 export const listCaptureKey: InjectionKey<ListCapture | null> = Symbol('rd-list-capture')
 
-// --- Textbausteine: Quelle für die gemeinsame Auswahl (SnippetPicker) ------------------------------------------
+// --- Textvorlagen: Quelle für die gemeinsame Auswahl (SnippetPicker) ------------------------------------------
 // App: ihre SQLite-Bibliothek (useBausteine). Online-Editor: useSnippetLibrary (IndexedDB). Ohne Quelle zeigt die
 // Auswahl eine leere Liste.
 export interface SnippetSource {
   snippets: Ref<readonly { id: string; title: string; text: string }[]>
   loaded: Ref<boolean>
   reload(): Promise<void>
-  /** Hinweis, wo man Textbausteine anlegt (Standard: der Bausteine-Tab der App). */
+  /** Hinweis, wo man Textvorlagen anlegt (Standard: der Tab Vorlagen der App). */
   emptyHint?: string
 }
 export const snippetSourceKey: InjectionKey<SnippetSource | null> = Symbol('rd-snippet-source')

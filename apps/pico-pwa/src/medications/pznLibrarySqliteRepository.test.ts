@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import type { SqlClient, SqlRow } from '../storage/sqlite/sqlClient.ts'
 import { runMigrations } from '../storage/sqlite/sqliteMigrations.ts'
-import { createPznLibrarySqliteRepository } from './pznLibrarySqliteRepository.ts'
+import { ALL_SORTED_CHUNK, createPznLibrarySqliteRepository } from './pznLibrarySqliteRepository.ts'
 
 function nodeSqlClient(): SqlClient {
   const db = new DatabaseSync(':memory:')
@@ -158,6 +158,29 @@ test('getEntry normalisiert: 6-stellige Scan-Eingabe matcht 8-stelligen Key in d
   assert.equal((await repo.getEntry('00524306'))!.label, 'Ator 40')
 })
 
+test('allSorted: große Bibliothek seitenweise, keine Abfrage liefert mehr als ALL_SORTED_CHUNK Zeilen, Liste vollständig und sortiert', async () => {
+  // Eine Abfrage über die ganze Bibliothek ließ Android beim Zurückgeben an die WebView ohne Speicher (Sicherung).
+  const base = nodeSqlClient()
+  await runMigrations(base)
+  let largest = 0
+  const client: SqlClient = { ...base, async query(s, v) { const rows = await base.query(s, v); largest = Math.max(largest, rows.length); return rows } }
+  const repo = createPznLibrarySqliteRepository(client)
+  const n = ALL_SORTED_CHUNK * 2 + 5
+  const ids = Array.from({ length: n }, (_, i) => String(10_000_000 + ((i * 7919) % n)).padStart(8, '0'))
+  await base.transaction(async () => {
+    for (const p of ids) await repo.setEntry(p, { label: `M${p}`, category: '', note: '' })
+  })
+  largest = 0
+  const all = await repo.allSorted()
+  assert.equal(all.length, n)
+  assert.deepEqual(all.map((e) => e.pzn), [...ids].sort())
+  assert.ok(largest <= ALL_SORTED_CHUNK, `größte Antwort ${largest} Zeilen`)
+  // Genau ein Vielfaches: die letzte Seite ist leer, nichts doppelt.
+  await repo.remove(all[all.length - 1].pzn)
+  for (let i = 0; i < 4; i++) await repo.remove(all[i].pzn)
+  assert.equal((await repo.allSorted()).length, ALL_SORTED_CHUNK * 2)
+})
+
 test('allSorted: vollständige Liste nach pzn (für Export)', async () => {
   const repo = await freshRepo()
   for (const p of ['00000002', '00000001']) await repo.setEntry(p, { label: '', category: '', note: '' })
@@ -278,4 +301,73 @@ test('suggest: das eingebaute % im Namen wirkt nicht als Platzhalter', async () 
   )
   // "b%c" (3 Zeichen) muss das Prozentzeichen LITERAL suchen; waere % ein Platzhalter, traefe es beide.
   assert.deepEqual((await repo.suggest('b%c', 10)).map((e) => e.pzn), ['00000001'])
+})
+
+// --- Zusatz im Medikationsplan (Blutverdünnung/Diabetes), Migration v11 -----------------------------------------
+import { MIGRATIONS } from '../storage/sqlite/sqliteMigrations.ts'
+
+test('Migration v11: Einträge aus v10 bleiben vollständig, Zusatz = nein, nichts neu einzugeben', async () => {
+  const client = nodeSqlClient()
+  for (const m of MIGRATIONS.filter((x) => x.version <= 10)) for (const st of m.statements) await client.execute(st)
+  await client.execute('PRAGMA user_version = 10')
+  await client.run(`INSERT INTO pzn_entries (pzn, wirkstoff, staerke, label, category, note) VALUES ('00000001', 'Apixaban', '5 mg', 'Eliquis', 'Antikoagulans', 'Bemerkung')`)
+  assert.ok((await runMigrations(client)) >= 11)
+  const repo = createPznLibrarySqliteRepository(client)
+  assert.deepEqual(await repo.getEntry('00000001'), {
+    pzn: '00000001', wirkstoff: 'Apixaban', staerke: '5 mg', label: 'Eliquis', category: 'Antikoagulans', note: 'Bemerkung', blutverduennung: '', diabetes: '',
+  })
+  assert.equal(await repo.count(), 1, 'keine Neueingabe, keine Löschung')
+  assert.ok((await runMigrations(client)) >= 11, 'zweiter Lauf ändert nichts')
+  // Suche über FTS/Trigram geht weiter
+  assert.equal((await repo.search('Apix', { offset: 0, limit: 10 })).length, 1)
+  assert.equal((await repo.suggest('pix', 10))[0].blutverduennung, '')
+})
+
+test('Zusatz: setZusatz/setEntry, Filter „markiert“ und Kategorie, Zähler, nur feste Werte', async () => {
+  const repo = await freshRepo()
+  await repo.setEntry('00000001', { wirkstoff: 'Apixaban', staerke: '5 mg', label: '', category: 'Antikoagulans', note: '', blutverduennung: 'noak', diabetes: '' })
+  await repo.setEntry('00000002', { wirkstoff: 'Ibuprofen', staerke: '', label: '', category: '', note: '' })
+  await repo.setEntry('00000003', { wirkstoff: 'Metformin', staerke: '1000 mg', label: '', category: '', note: '' })
+  await repo.setZusatz('00000003', { diabetes: 'antidiabetikum' })
+  await repo.setZusatz('00000002', { blutverduennung: 'marcumar' as never }) // unbekannt -> nein
+  assert.equal(await repo.countMarked(), 2)
+  assert.deepEqual((await repo.page({ offset: 0, limit: 10, marked: true })).map((e) => e.pzn), ['00000001', '00000003'])
+  assert.deepEqual((await repo.page({ offset: 0, limit: 10, category: 'Antikoagulans' })).map((e) => e.pzn), ['00000001'])
+  assert.deepEqual((await repo.search('met', { offset: 0, limit: 10, marked: true })).map((e) => e.pzn), ['00000003'])
+  assert.deepEqual((await repo.search('ibu', { offset: 0, limit: 10, marked: true })).map((e) => e.pzn), [])
+  assert.equal((await repo.getEntry('00000002'))!.blutverduennung, '')
+  await repo.setZusatz('00000001', { diabetes: 'insulin' })
+  const e = (await repo.getEntry('00000001'))!
+  assert.equal(e.blutverduennung, 'noak', 'nicht angegeben bleibt')
+  assert.equal(e.diabetes, 'insulin')
+})
+
+test('Sortierung nach Name (Wirkstoff, sonst Bezeichnung), Einträge ohne Namen am Ende; PZN bleibt Standard', async () => {
+  const repo = await freshRepo()
+  await repo.setEntry('00000001', { wirkstoff: 'Torasemid', staerke: '', label: '', category: '', note: '' })
+  await repo.setEntry('00000002', { wirkstoff: '', staerke: '', label: 'aspirin protect', category: '', note: '' })
+  await repo.setEntry('00000003', { wirkstoff: '', staerke: '', label: '', category: '', note: '' })
+  await repo.setEntry('00000004', { wirkstoff: 'Bisoprolol', staerke: '', label: 'Concor', category: '', note: '' })
+  assert.deepEqual((await repo.page({ offset: 0, limit: 10, sort: 'name' })).map((e) => e.pzn), ['00000002', '00000004', '00000001', '00000003'])
+  assert.deepEqual((await repo.page({ offset: 0, limit: 10 })).map((e) => e.pzn), ['00000001', '00000002', '00000003', '00000004'])
+  assert.deepEqual((await repo.search('0000000', { offset: 0, limit: 10, sort: 'name' })).map((e) => e.pzn), ['00000002', '00000004', '00000001', '00000003'])
+})
+
+test('bulkPut: Datei mit Zusatz überschreibt ihn, ältere Datei ohne Zusatz lässt Markierungen stehen (auch „überschreiben“)', async () => {
+  const repo = await freshRepo()
+  await repo.setEntry('00000001', { wirkstoff: 'Apixaban', staerke: '', label: '', category: '', note: '', blutverduennung: 'noak', diabetes: '' })
+  // ältere Datei: kein Zusatz-Feld (undefined)
+  await repo.bulkPut([{ pzn: '00000001', wirkstoff: 'Apixaban', staerke: '5 mg', label: 'Eliquis', category: '', note: '' }, { pzn: '00000002', wirkstoff: 'Neu', staerke: '', label: '', category: '', note: '' }], 'overwrite')
+  const a = (await repo.getEntry('00000001'))!
+  assert.equal(a.staerke, '5 mg', 'Werte aus der Datei kommen an')
+  assert.equal(a.blutverduennung, 'noak', 'Markierung bleibt')
+  assert.equal((await repo.getEntry('00000002'))!.blutverduennung, '', 'neu ohne Angabe = nein')
+  // neue Datei mit Zusatz: „nein“ überschreibt, Insulin kommt dazu
+  await repo.bulkPut([{ pzn: '00000001', wirkstoff: 'Apixaban', staerke: '5 mg', label: '', category: '', note: '', blutverduennung: '', diabetes: 'insulin' }], 'overwrite')
+  const b = (await repo.getEntry('00000001'))!
+  assert.equal(b.blutverduennung, '')
+  assert.equal(b.diabetes, 'insulin')
+  // „Meine behalten“ (skip): vorhandene unverändert
+  await repo.bulkPut([{ pzn: '00000001', wirkstoff: 'X', staerke: '', label: '', category: '', note: '', blutverduennung: 'vka', diabetes: '' }], 'skip')
+  assert.equal((await repo.getEntry('00000001'))!.diabetes, 'insulin')
 })

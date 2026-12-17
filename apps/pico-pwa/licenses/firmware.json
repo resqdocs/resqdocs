@@ -1,0 +1,263 @@
+[
+  {
+    "name": "arduino-pico Core",
+    "notice": "arduino-pico Core",
+    "version": "6.5.0",
+    "license": "LGPL-2.1-or-later",
+    "copyright": [
+      "Copyright (c) 2021 Earle F. Philhower, III"
+    ],
+    "texts": [
+      "fw-arduino-pico-LGPL-2.1.txt"
+    ],
+    "url": "https://github.com/earlephilhower/arduino-pico",
+    "note": "Einschließlich OTA-Bootloader (ota.c, ota_lfs.c). Quellcode und Neuerstellung der Firmware über das Repository."
+  },
+  {
+    "name": "ArduinoCore-API",
+    "notice": "ArduinoCore-API",
+    "version": "1.5.1",
+    "license": "LGPL-2.1-or-later",
+    "copyright": [
+      "Copyright (c) 2009-10 Hernando Barragan",
+      "Copyright 2011, Paul Stoffregen"
+    ],
+    "texts": [
+      "fw-arduino-pico-LGPL-2.1.txt"
+    ],
+    "url": "https://github.com/arduino/ArduinoCore-API"
+  },
+  {
+    "name": "Core-Bibliotheken WiFi, WebServer, lwIP_CYW43, lwIP_Ethernet, SPI, PicoOTA, LittleFS-Wrapper",
+    "notice": "Core-Bibliotheken WiFi",
+    "version": "(mit Core)",
+    "license": "LGPL-2.1-or-later",
+    "copyright": [
+      "Copyright (c) 2022 Earle F. Philhower, III",
+      "Copyright (c) 2015 Ivan Grokhotkov",
+      "Copyright (c) 2018 Arduino SA"
+    ],
+    "texts": [
+      "fw-arduino-pico-LGPL-2.1.txt"
+    ],
+    "url": "https://github.com/earlephilhower/arduino-pico"
+  },
+  {
+    "name": "Core-Bibliothek BLE",
+    "notice": "Core-Bibliothek BLE",
+    "version": "0.9.0",
+    "license": "LGPL-2.1-or-later",
+    "copyright": [
+      "Copyright (c) 2026 Earle F. Philhower, III"
+    ],
+    "texts": [
+      "fw-arduino-pico-LGPL-2.1.txt"
+    ],
+    "url": "https://github.com/earlephilhower/arduino-pico"
+  },
+  {
+    "name": "Keyboard",
+    "notice": "Keyboard",
+    "version": "1.0.3",
+    "license": "LGPL-2.1-or-later",
+    "copyright": [
+      "Copyright (c) 2015, Arduino LLC",
+      "Copyright (c) 2011, Peter Barrett"
+    ],
+    "texts": [
+      "fw-arduino-pico-LGPL-2.1.txt"
+    ],
+    "url": "https://github.com/earlephilhower/arduino-pico"
+  },
+  {
+    "name": "HID_Keyboard",
+    "notice": "HID_Keyboard",
+    "version": "1.0.4",
+    "license": "LGPL-2.1-or-later",
+    "copyright": [
+      "Copyright (c) 2015, Arduino LLC",
+      "Copyright (c) 2011, Peter Barrett"
+    ],
+    "texts": [
+      "fw-arduino-pico-LGPL-2.1.txt"
+    ],
+    "url": "https://github.com/earlephilhower/arduino-pico"
+  },
+  {
+    "name": "EEPROM",
+    "notice": "EEPROM",
+    "version": "1.0",
+    "license": "LGPL-2.1-or-later",
+    "copyright": [
+      "Copyright (c) 2021 Earle F. Philhower III",
+      "Copyright (c) 2014 Ivan Grokhotkov"
+    ],
+    "texts": [
+      "fw-arduino-pico-LGPL-2.1.txt"
+    ],
+    "url": "https://github.com/earlephilhower/arduino-pico"
+  },
+  {
+    "name": "pico-sdk",
+    "notice": "pico-sdk",
+    "version": "2.3.1",
+    "license": "BSD-3-Clause",
+    "texts": [
+      "fw-pico-sdk.txt"
+    ],
+    "url": "https://github.com/raspberrypi/pico-sdk"
+  },
+  {
+    "name": "TinyUSB",
+    "notice": "TinyUSB",
+    "version": "0.18.0",
+    "license": "MIT",
+    "texts": [
+      "fw-tinyusb.txt"
+    ],
+    "url": "https://github.com/hathach/tinyusb"
+  },
+  {
+    "name": "cyw43-driver",
+    "notice": "cyw43-driver",
+    "version": "1.1.0",
+    "license": "LicenseRef-CYW43-RP",
+    "texts": [
+      "fw-cyw43-LICENSE.RP.txt"
+    ],
+    "url": "https://github.com/georgerobotics/cyw43-driver",
+    "note": "Mit der Funk-Firmware des CYW43439. Nutzung nur mit Hardware von Raspberry Pi."
+  },
+  {
+    "name": "BTstack",
+    "notice": "BTstack",
+    "version": "1.6.2",
+    "license": "LicenseRef-BTstack-RP",
+    "copyright": [
+      "Copyright (C) 2014 BlueKitchen GmbH"
+    ],
+    "texts": [
+      "fw-btstack-LICENSE.RP.txt"
+    ],
+    "url": "https://github.com/bluekitchen/btstack",
+    "note": "Lizenz von Raspberry Pi für Pico W und Pico 2 W."
+  },
+  {
+    "name": "micro-ecc",
+    "notice": "micro-ecc",
+    "version": "e4d264b5",
+    "license": "BSD-2-Clause",
+    "texts": [
+      "fw-micro-ecc.txt"
+    ],
+    "url": "https://github.com/kmackay/micro-ecc"
+  },
+  {
+    "name": "Rijndael",
+    "notice": "Rijndael",
+    "version": "20020903",
+    "license": "LicenseRef-PublicDomain",
+    "texts": [],
+    "url": "http://www.efgh.com/software/rijndael.htm",
+    "note": "Laut Datei-Kopf gemeinfrei (Public Domain), Autor Philip J. Erdelsky."
+  },
+  {
+    "name": "lwIP",
+    "notice": "lwIP",
+    "version": "2.2.1",
+    "license": "BSD-3-Clause",
+    "texts": [
+      "fw-lwip.txt"
+    ],
+    "url": "https://savannah.nongnu.org/projects/lwip/"
+  },
+  {
+    "name": "BearSSL",
+    "notice": "BearSSL",
+    "version": "aca1383",
+    "license": "MIT",
+    "texts": [
+      "fw-bearssl.txt"
+    ],
+    "url": "https://github.com/earlephilhower/bearssl-esp8266"
+  },
+  {
+    "name": "LittleFS",
+    "notice": "LittleFS",
+    "version": "2.11",
+    "license": "BSD-3-Clause",
+    "texts": [
+      "fw-littlefs.txt"
+    ],
+    "url": "https://github.com/littlefs-project/littlefs"
+  },
+  {
+    "name": "DHCP-Server (MicroPython)",
+    "notice": "DHCP-Server",
+    "version": "(mit Core)",
+    "license": "MIT",
+    "texts": [
+      "fw-dhcpserver.txt"
+    ],
+    "url": "https://micropython.org"
+  },
+  {
+    "name": "ARM-optimiertes memcpy",
+    "notice": "ARM-optimiertes `memcpy`",
+    "version": "(mit Core)",
+    "license": "LicenseRef-ARM-memcpy",
+    "texts": [
+      "fw-arm-memcpy.txt"
+    ]
+  },
+  {
+    "name": "newlib",
+    "notice": "newlib",
+    "version": "4.6.0",
+    "license": "LicenseRef-newlib",
+    "texts": [
+      "fw-newlib-COPYING.NEWLIB.txt"
+    ],
+    "url": "https://sourceware.org/newlib/"
+  },
+  {
+    "name": "GCC-Laufzeit (libgcc, libstdc++)",
+    "notice": "GCC-Laufzeit",
+    "version": "16.1.0",
+    "license": "GPL-3.0-or-later WITH GCC-exception-3.1",
+    "texts": [
+      "gcc-runtime-exception-3.1.txt",
+      "GPL-3.0.txt"
+    ],
+    "url": "https://gcc.gnu.org"
+  },
+  {
+    "name": "Crypto (arduinolibs)",
+    "notice": "Crypto",
+    "version": "0.4.0",
+    "license": "MIT",
+    "copyright": [
+      "Copyright (C) 2012, 2015 Southern Storm Software, Pty Ltd.",
+      "Copyright (c) 2020 Operator Foundation"
+    ],
+    "texts": [
+      "fw-crypto.txt"
+    ],
+    "url": "https://github.com/rweather/arduinolibs"
+  },
+  {
+    "name": "uzlib (OTA-Bootloader)",
+    "notice": "uzlib",
+    "version": "(mit Core)",
+    "license": "Zlib",
+    "copyright": [
+      "Copyright (c) 2003 Joergen Ibsen",
+      "Copyright (c) 1997-2014 Simon Tatham",
+      "Copyright (c) 2014-2020 Paul Sokolovsky"
+    ],
+    "texts": [
+      "fw-uzlib.txt"
+    ],
+    "url": "https://github.com/pfalcon/uzlib"
+  }
+]

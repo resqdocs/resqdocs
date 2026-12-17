@@ -257,7 +257,7 @@ async function cloudDelete(id: string): Promise<void> {
 
     <!-- Datenschutz-Banner: dauerhaft, ehrlich, ohne Hedging -->
     <div class="rounded-lg border border-info/30 bg-info/5 p-3 text-xs text-base-content/80">
-      <strong>Lokal auf diesem Gerät.</strong> Sichert nur <strong>Vorlagen, gespeicherte Abschnitte, Textbausteine und die
+      <strong>Lokal auf diesem Gerät.</strong> Sichert nur <strong>Protokollvorlagen, Protokollbausteine, Textvorlagen und die
       PZN-Bibliothek</strong> — <strong>keine Patientendaten</strong>, keinen laufenden Einsatz. Wenn du eine
       Sicherung <strong>teilst oder in eine Cloud legst, verlässt sie dein Gerät — das entscheidest und
       verantwortest du selbst.</strong>
@@ -316,7 +316,8 @@ async function cloudDelete(id: string): Promise<void> {
     <div class="rounded-lg bg-base-200/60 p-3">
       <p class="text-sm font-medium">Automatisch sichern</p>
       <p class="mt-1 text-xs text-base-content/75">Zusätzlich zum Speichern beim Verlassen der App.</p>
-      <div class="join mt-2">
+      <!-- Drei gleich breite Teile über die volle Breite; lange Wörter brechen im Knopf um (320 px, Build 53). -->
+      <div class="join mt-2 grid w-full grid-cols-3">
         <button
           v-for="opt in [
             { v: 'daily', l: 'Täglich' },
@@ -324,7 +325,7 @@ async function cloudDelete(id: string): Promise<void> {
             { v: 'manual', l: 'Nur manuell' },
           ]"
           :key="opt.v"
-          class="btn join-item btn-sm min-h-11"
+          class="btn join-item btn-sm h-auto min-h-11 px-0.5! py-1.5 leading-tight whitespace-normal max-[359px]:text-[12px]!"
           :class="backup.settings.value.rate === opt.v ? 'btn-primary' : 'btn-outline'"
           type="button"
           @click="setRate(opt.v as BackupRate)"
@@ -425,8 +426,8 @@ async function cloudDelete(id: string): Promise<void> {
           >
             <span class="text-sm">{{ absTime(s.createdAt) }}</span>
             <span class="text-xs text-base-content/75">
-              <template v-if="s.counts">{{ s.counts.protocols }} Vorlagen · {{ s.counts.blocks }} gespeicherte Abschnitte ·
-                {{ s.counts.snippets }} Textbausteine · {{ s.counts.pzn }} PZN</template>
+              <template v-if="s.counts">{{ s.counts.protocols }} Protokollvorlagen · {{ s.counts.blocks }} Protokollbausteine ·
+                {{ s.counts.snippets }} Textvorlagen · {{ s.counts.pzn }} PZN</template>
               <template v-else>{{ s.total }} Einträge</template>
               · {{ relTime(s.createdAt) }}
             </span>
@@ -499,7 +500,7 @@ async function cloudDelete(id: string): Promise<void> {
       <p class="mt-1 text-xs text-base-content/75">
         Synchronisiert deine Sicherungen über deine <strong>eigenen Geräte</strong> — <strong>iPhone/iPad über
         iCloud</strong> (Ordner „ResQDocs“ in iCloud Drive), Android über dein Google-Konto (ausgeblendeter,
-        app-eigener Ordner in Drive). Gesichert werden <strong>Vorlagen, gespeicherte Abschnitte, Textbausteine und deine
+        app-eigener Ordner in Drive). Gesichert werden <strong>Protokollvorlagen, Protokollbausteine, Textvorlagen und deine
         PZN-Bibliothek — keine Einsatzeingaben</strong>. Es liegt in deinem Konto; das entscheidest und
         verantwortest du selbst.
       </p>
@@ -545,8 +546,8 @@ async function cloudDelete(id: string): Promise<void> {
       <!-- Einwilligung vor der ERSTEN Aktivierung (Login + Daten in dein Konto). -->
       <div v-if="cloudConsent" class="mt-2 rounded-lg border border-info/40 bg-info/10 p-3 text-sm">
         <p><strong>Cloud-Sicherung aktivieren?</strong> Deine Sicherungen werden in dein <strong>eigenes Konto</strong>
-          hochgeladen und zwischen deinen Geräten abgeglichen. Enthalten sind <strong>Vorlagen, gespeicherte Abschnitte,
-          Textbausteine und deine PZN-Bibliothek — keine Einsatzeingaben.</strong> Wir erhalten keinen Zugriff.</p>
+          hochgeladen und zwischen deinen Geräten abgeglichen. Enthalten sind <strong>Protokollvorlagen, Protokollbausteine,
+          Textvorlagen und deine PZN-Bibliothek — keine Einsatzeingaben.</strong> Wir erhalten keinen Zugriff.</p>
         <p class="mt-2 text-base-content/75">
           ResQDocs verschlüsselt die Sicherungen nicht zusätzlich; der Anbieter (Google bzw. Apple) kann sie
           auch in den USA verarbeiten. Du kannst die Cloud-Sicherung jederzeit ausschalten — vorhandene

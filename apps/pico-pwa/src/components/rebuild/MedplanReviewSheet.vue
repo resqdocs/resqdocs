@@ -20,6 +20,7 @@ import CodeScanOverlay from '@/components/CodeScanOverlay.vue'
 import { BMP_PROFILE } from '@/medplan/scanProfiles'
 import ConfirmDialog from '@resqdocs/protocol-core-ui/components/ConfirmDialog.vue'
 import { libraryOffer, librarySignature, type LibraryEntryView } from '@resqdocs/protocol-core-ui/packageScanResult'
+import { zusatzFromLibrary } from '@/medications/packageScan'
 import { savePznEntry, shownName } from '@/medications/pznLibrarySave'
 
 const emit = defineEmits<{ apply: [rows: MedikamenteRow[], doctor?: ArztRow]; close: [] }>()
@@ -112,6 +113,13 @@ function confirmPending(): void {
 }
 
 const scanOpen = ref(false)
+// Jeder Tipp auf den Scan-Knopf ist ein neuer Scan (neuer Schlüssel = Overlay neu eingehängt), auch wenn das vorige
+// Overlay noch offen steht, weil der Scanner nie geantwortet hat.
+const scanKey = ref(0)
+function startScan(): void {
+  scanKey.value++
+  scanOpen.value = true
+}
 const manualOpen = ref(false)
 const manualText = ref('')
 
@@ -129,7 +137,7 @@ async function transferRow(i: number): Promise<void> {
   // sein (Loesch-Rueckfrage vergroessert das Fenster) -> Feedback nie an die nachgerueckte Zeile heften.
   if (result === 'invalid' || structuredRows.value[i]?.pzn !== pzn) return
   const vorher = libEntries.value.get(pzn)
-  libEntries.value = new Map(libEntries.value).set(pzn, { name, staerke: vorher?.staerke ?? structuredRows.value[i]?.staerke ?? '' })
+  libEntries.value = new Map(libEntries.value).set(pzn, { ...vorher, name, staerke: vorher?.staerke ?? structuredRows.value[i]?.staerke ?? '' })
   savedSig.value = { ...savedSig.value, [i]: librarySignature(name) }
   transferState.value = { ...transferState.value, [i]: offer === 'add' ? 'added' : 'updated' }
 }
@@ -141,7 +149,7 @@ async function resolveFromLibrary(): Promise<void> {
   for (const { i, pzn, name } of snapshot) {
     if (!pzn) continue
     const e = await pznLibrary.entry(pzn)
-    if (!libEntries.value.has(pzn)) libEntries.value = new Map(libEntries.value).set(pzn, e ? { name: shownName(e), staerke: e.staerke } : null)
+    if (!libEntries.value.has(pzn)) libEntries.value = new Map(libEntries.value).set(pzn, e ? { name: shownName(e), staerke: e.staerke, ...zusatzFromLibrary(e) } : null)
     if (!/^PZN \d/.test(name)) continue // nur Platzhalter-Namen werden aus der Bibliothek ersetzt
     const resolved = e ? e.wirkstoff || e.label : ''
     if (resolved && structuredRows.value[i]?.pzn === pzn) {
@@ -172,7 +180,8 @@ function openManual(): void {
 }
 function applyAndClose(): void {
   if (!medCount.value) return
-  const meds = structuredRows.value.filter((r) => r.name.trim())
+  // Zusatz im Medikationsplan (Blutverdünnung/Diabetes) aus der eigenen Bibliothek an die Zeile, wie beim Packungs-Scan.
+  const meds = structuredRows.value.filter((r) => r.name.trim()).map((r) => (r.pzn ? { ...r, ...zusatzFromLibrary(libEntries.value.get(r.pzn)) } : r))
   // Der Aussteller/Arzt wird NUR uebernommen, wenn das Protokoll eine Aerzte-Funktion hat (dann geht er
   // SEPARAT an die Aerzte-Liste). Ohne Aerzte-Funktion wird er gar nicht angeboten (s. Template) und
   // auch nie als Plan-Zeile eingeschleust - der Medikamentenplan bekommt ausschliesslich Medikamente.
@@ -203,7 +212,7 @@ onMounted(() => {
 <template>
   <!-- BMP-Kamera als Vollbild (teleported; z-50 > Sheet z-40, liegt also darueber) -->
   <Teleport to="body">
-    <CodeScanOverlay v-if="scanOpen" :profile="BMP_PROFILE" @decoded="onDecoded($event.text)" @cancel="scanOpen = false" />
+    <CodeScanOverlay v-if="scanOpen" :key="scanKey" :profile="BMP_PROFILE" @decoded="onDecoded($event.text)" @cancel="scanOpen = false" />
   </Teleport>
 
   <!-- Prüf-Fenster (teleported; bewusst KEIN daisyUI .modal wegen z-999 über der Kamera). Am Handy füllt es den
@@ -224,7 +233,7 @@ onMounted(() => {
 
         <!-- Scan-/Eingabe-Steuerung -->
         <div class="flex flex-wrap gap-2">
-          <button type="button" class="btn btn-sm btn-primary min-h-11 gap-1" @click="scanOpen = true">{{ structuredRows.length ? 'Weitere Seite scannen' : 'Code scannen' }}</button>
+          <button type="button" class="btn btn-sm btn-primary min-h-11 gap-1" @click="startScan">{{ structuredRows.length ? 'Weitere Seite scannen' : 'Code scannen' }}</button>
           <button type="button" class="btn btn-sm btn-ghost min-h-11" @click="openManual">Text einfügen</button>
         </div>
 

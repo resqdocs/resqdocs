@@ -2,7 +2,7 @@
 // Scrollbereich (`data-tab-scroll="<tab>"` in App.vue), der seine Position behält, während der Tab ausgeblendet ist.
 // Alles, was früher das Fenster gescrollt hat (window.scrollTo), spricht hier den Bereich des Tabs an.
 
-export type AppTab = 'einsatz' | 'protokolle' | 'bausteine' | 'einstellungen'
+export type AppTab = 'einsatz' | 'protokolle' | 'einstellungen'
 
 /** Kennzeichen des Scrollbereichs eines Tabs. */
 export const TAB_SCROLL_ATTR = 'data-tab-scroll'

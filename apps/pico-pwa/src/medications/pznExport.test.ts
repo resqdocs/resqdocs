@@ -42,9 +42,22 @@ test('streamed export ist import-kompatibel (Round-trip via parseImport)', () =>
   assert.deepEqual(exportLibrary(back), exportLibrary(lib), 'Round-trip identisch')
 })
 
-test('streamed export: leere Bibliothek → gültiges {version:2,entries:{}}', () => {
+test('streamed export: leere Bibliothek → gültiges {version:3,entries:{}} (Format 3: mit Zusatz im Medikationsplan)', () => {
   const assembled = assembleStreamed([], 5)
-  assert.deepEqual(JSON.parse(assembled), { version: 2, entries: {} })
+  assert.deepEqual(JSON.parse(assembled), { version: 3, entries: {} })
+})
+
+test('streamed export = exportLibrary auch mit Zusatz (nur gesetzte Angaben, kompakte Form bleibt kompakt)', () => {
+  const rows: PznEntry[] = [
+    { pzn: '00000001', wirkstoff: 'Apixaban', staerke: '5 mg', label: '', category: '', note: '', blutverduennung: 'noak', diabetes: '' },
+    { pzn: '00000002', wirkstoff: '', staerke: '', label: 'Nur Name', category: '', note: '', blutverduennung: '', diabetes: '' },
+    { pzn: '00000003', wirkstoff: '', staerke: '', label: 'Lantus', category: '', note: '', blutverduennung: '', diabetes: 'insulin' },
+  ]
+  const parsed = JSON.parse(assembleStreamed(rows, 2))
+  assert.deepEqual(parsed.entries['00000001'], { wirkstoff: 'Apixaban', staerke: '5 mg', label: '', category: '', note: '', blutverduennung: 'noak' })
+  assert.equal(parsed.entries['00000002'], 'Nur Name')
+  assert.deepEqual(parsed.entries['00000003'], { wirkstoff: '', staerke: '', label: 'Lantus', category: '', note: '', diabetes: 'insulin' })
+  assert.deepEqual(parsed, exportLibrary(parseImport(parsed)!))
 })
 
 test('createExportJsonStream: echter Pipeline-Round-trip (Stream→gzip→gunzip→parseImport), kein Deadlock', async () => {

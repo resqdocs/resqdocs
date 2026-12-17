@@ -143,18 +143,18 @@ function onTouchEnd(e: TouchEvent): void {
           <ReleaseTimeline v-model:open="newsOpen" :notes="NEWS" :app-version="version" />
         </div>
 
-        <!-- Seite „Begriffe“: die Teile einer Vorlage, mit denselben Zeichen wie im Aufbau und im Bausteine-Tab.
+        <!-- Seite „Begriffe“: die Teile einer Vorlage, mit denselben Zeichen wie im Aufbau und im Tab Vorlagen.
              Abschnitt: der Pfeil, der ihn im Aufbau ein- und ausklappt. -->
         <div v-else-if="page === 'begriffe'" class="flex flex-1 flex-col justify-center gap-4">
-          <h1 class="text-center text-xl font-bold">So ist eine Vorlage aufgebaut</h1>
+          <h1 class="text-center text-xl font-bold">So ist eine Protokollvorlage aufgebaut</h1>
           <ul class="card flex flex-col gap-3 bg-base-100 p-4 shadow-sm">
             <li class="flex items-start gap-3 text-sm"><span class="flex h-6 w-6 shrink-0 items-center justify-center text-base-content" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" class="size-[1.2rem]"><path stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6" /></svg></span><span><strong>Abschnitt:</strong> fasst Felder unter einer Überschrift zusammen.</span></li>
             <li class="flex items-start gap-3 text-sm"><span class="w-6 shrink-0 text-center text-base text-secondary" aria-hidden="true">◆</span><span><strong>Feld:</strong> eine einzelne Angabe, frei oder aus einer Liste.</span></li>
             <li class="flex items-start gap-3 text-sm"><span class="w-6 shrink-0 text-center text-base text-accent" aria-hidden="true">⊕</span><span><strong>Funktion:</strong> fertige Eingabehilfe, z. B. Medikationsplan oder NEWS2.</span></li>
-            <li class="flex items-start gap-3 text-sm"><TabIcon tab="bausteine" class="size-6 shrink-0 text-primary" /><span><strong>Textbaustein:</strong> fertiger Text, den du immer wieder nutzt.</span></li>
-            <li class="flex items-start gap-3 text-sm"><TabIcon tab="bausteine" class="size-6 shrink-0 text-primary" /><span><strong>Gespeicherter Abschnitt:</strong> ein Abschnitt, den du in andere Vorlagen einfügst.</span></li>
+            <li class="flex items-start gap-3 text-sm"><TabIcon tab="baustein" class="size-6 shrink-0 text-primary" /><span><strong>Textvorlage:</strong> fertiger Text, den du immer wieder nutzt.</span></li>
+            <li class="flex items-start gap-3 text-sm"><TabIcon tab="baustein" class="size-6 shrink-0 text-primary" /><span><strong>Protokollbaustein:</strong> ein Abschnitt, den du in andere Protokollvorlagen einfügst.</span></li>
           </ul>
-          <p class="text-center text-sm text-base-content/75">Die letzten beiden findest du unter <TabRef tab="bausteine" />.</p>
+          <p class="text-center text-sm text-base-content/75">Textvorlagen und Protokollbausteine findest du in <TabRef tab="vorlagen" />.</p>
           <p class="text-center text-sm text-base-content/75">Mehr dazu erfährst du in der App: Tippe auf das <InfoIcon class="inline-block size-[1.15em] align-[-0.2em] text-primary" /> neben einem Begriff.</p>
         </div>
 
@@ -192,6 +192,8 @@ function onTouchEnd(e: TouchEvent): void {
               </div>
             </li>
           </ol>
+          <!-- Seit 3.0 (Build 43): ein Satz zu Kopplung und Bluetooth, mehr nicht. -->
+          <p class="text-center text-sm text-base-content/75" data-guide-pairing>Einmal mit dem Handy koppeln (Knopf an der Bridge halten), dann geht auch Bluetooth: <TabRef tab="einstellungen" /> → Bridge.</p>
         </div>
 
         <!-- Seite 3: Dokumentieren mit Tri-State -->
@@ -222,7 +224,7 @@ function onTouchEnd(e: TouchEvent): void {
 
         <!-- Seite 4: Vorlagen & Bausteine -->
         <div v-else-if="page === 'vorlagen'" class="flex flex-1 flex-col justify-center gap-5">
-          <h1 class="text-center text-xl font-bold">Du bestimmst deine Vorlagen</h1>
+          <h1 class="text-center text-xl font-bold">Du bestimmst deine Protokollvorlagen</h1>
           <div class="flex flex-col gap-3">
             <div class="card bg-base-100 shadow-sm">
               <div class="card-body flex-row items-start gap-3 p-4">
@@ -234,7 +236,7 @@ function onTouchEnd(e: TouchEvent): void {
                   </svg>
                 </span>
                 <p class="text-sm">
-                  In <TabRef tab="vorlagen" /> baust du eigene Vorlagen aus Abschnitten,
+                  In <TabRef tab="vorlagen" /> baust du eigene Protokollvorlagen aus Abschnitten,
                   Feldern und Funktionen. Das <InfoIcon class="inline-block size-[1.15em] align-[-0.2em] text-primary" /> neben einem Begriff erklärt ihn.
                 </p>
               </div>
@@ -248,9 +250,9 @@ function onTouchEnd(e: TouchEvent): void {
                   </svg>
                 </span>
                 <p class="text-sm">
-                  <strong>Am einfachsten mit KI:</strong> Lass deine erste Vorlage von deinem eigenen KI-Assistenten
+                  <strong>Am einfachsten mit KI:</strong> Lass deine erste Protokollvorlage von deinem eigenen KI-Assistenten
                   (ChatGPT, Claude, Gemini) bauen — auf <span class="font-medium text-primary">ai.resqdocs.app</span>.
-                  Er fragt alles ab und liefert die fertige Vorlage zum Import.
+                  Er fragt alles ab und liefert die fertige Protokollvorlage zum Import.
                 </p>
               </div>
             </a>
@@ -264,7 +266,7 @@ function onTouchEnd(e: TouchEvent): void {
                   </svg>
                 </span>
                 <p class="text-sm">
-                  Medikationsplan mit Scan, NEWS2, LAMS, FAST4D, ZOPS, Sgarbossa, EGSYS, BMI und Pack-Years fügst du als <strong>Funktionen</strong> in deine Vorlage ein.
+                  Medikationsplan mit Scan, NEWS2, LAMS, FAST4D, ZOPS, Sgarbossa, EGSYS, BMI, PERRLA und Pack-Years fügst du als <strong>Funktionen</strong> in deine Protokollvorlage ein.
                 </p>
               </div>
             </div>

@@ -93,7 +93,8 @@ test(`eine Zeile umbenennen: genau diese Option und ihre Verweise ändern sich, 
     const expectOpts = (field.options as unknown[]).filter(isOpt).map((o) => (k(o) === row.from ? T : o))
     assert.deepEqual(f.options, expectOpts, `Fall ${i}: Optionen`)
     // Standard
-    if (field.multiple && field.defaultEmpty) assert.equal(f.default, undefined, `Fall ${i}: ohne Vorauswahl`)
+    // ohne Vorauswahl (Einfach- und Mehrfachauswahl, ab 3.0.0 auch Einzelauswahl): kein Standard im Feld
+    if (field.defaultEmpty) assert.equal(f.default, undefined, `Fall ${i}: ohne Vorauswahl`)
     else if (field.default !== undefined && k(field.default) === row.from) assert.equal(f.default, T, `Fall ${i}: Standard folgt`)
     else assert.equal(f.default, field.default, `Fall ${i}: Standard unverändert`)
     // „allein“

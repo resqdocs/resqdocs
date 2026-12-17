@@ -5,6 +5,7 @@
 // Fehler werden auf den HTTP-Status normalisiert — KEIN Payload-Logging.
 import type { HttpAdapter, OtaBeginResult, OtaManifest, PicoClient, PicoConfigResult, PicoStatus, StoredTextInfo, TypingStatus } from './picoTypes'
 import { normalizeForTyping } from '@resqdocs/protocol-core/typeable'
+import { BRIDGE_PAIRING_TEXT, plainTabText } from '@resqdocs/protocol-core-ui/terms.ts'
 
 const CONNECT_TIMEOUT = 5000
 const READ_TIMEOUT = 20000 // Tippen dauert (Per-Char-Delay) → großzügig (S2)
@@ -67,11 +68,44 @@ function parseStatus(data: unknown): PicoStatus {
   if (typeof r.otaSupported === 'boolean') status.otaSupported = r.otaSupported
   const typing = parseTyping(r.typing)
   if (typing) status.typing = typing
+  if (typeof r.bssid === 'string' && r.bssid) status.bssid = r.bssid
   if (!status.name || !status.apiVersion) throw new Error('Status unvollständig')
   return status
 }
 
 /** Die Bridge verlangt den gedrueckten Knopf (403 button_required): Text ablegen, holen oder entfernen. */
+/**
+ * Die Bridge verlangt eine (gültige) Kopplung: 401 von der Bridge oder abgelaufener Schlüssel in der App
+ * (authedAdapter.ts). kind: 'expired' = neu koppeln, 'required' = noch nicht (oder nicht mehr) gekoppelt.
+ */
+export class BridgePairingError extends Error {
+  /** 'unknown': Die Bridge kennt die Kopplung dieses Handys nicht (mehr), z. B. nach dem Zurücksetzen. */
+  readonly kind: 'required' | 'expired' | 'unknown'
+  /** Meldung mit Tab-Platzhalter für die Oberfläche (TermText/TabRef); message ist die reine Textfassung. */
+  readonly rich: string
+  constructor(kind: 'required' | 'expired' | 'unknown') {
+    const rich = kind === 'expired' ? BRIDGE_PAIRING_TEXT.expired : kind === 'unknown' ? BRIDGE_PAIRING_TEXT.unknownPhone : BRIDGE_PAIRING_TEXT.required
+    super(plainTabText(rich))
+    this.name = 'BridgePairingError'
+    this.kind = kind
+    this.rich = rich
+  }
+}
+
+/** Fehler zu einer Antwort: 401 wird zur Kopplungs-Meldung, sonst Text mit HTTP-Status. */
+function failure(prefix: string, res: { status: number; data: unknown }, extra = ''): Error {
+  if (res.status === 401) return pairingErrorOf(res.data)
+  return new Error(`${prefix} (HTTP ${res.status}${extra})`)
+}
+
+/** 401 der Bridge (oder der App bei abgelaufenem Schlüssel) als Kopplungs-Fehler mit Art. */
+export function pairingErrorOf(data: unknown): BridgePairingError {
+  const o = parseBody(data)
+  if (o?.error === 'auth_expired' || o?.error === 'pairing_expired') return new BridgePairingError('expired')
+  if (o?.reason === 'unknown_phone') return new BridgePairingError('unknown')
+  return new BridgePairingError('required')
+}
+
 export class ButtonRequiredError extends Error {
   constructor() {
     super('Knopf an der Bridge gedrückt halten')
@@ -156,17 +190,17 @@ export function createPicoClient(
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
 
   return {
-    async health() {
+    async health(o) {
       try {
-        const res = await http.get(`${base()}/health`, { connectTimeout: HEALTH_TIMEOUT, readTimeout: HEALTH_TIMEOUT })
+        const res = await http.get(`${base()}/health`, { connectTimeout: HEALTH_TIMEOUT, readTimeout: HEALTH_TIMEOUT, ...(o?.passive ? { passive: true } : {}) })
         return isOk(res.status)
       } catch {
         return false // Netzfehler → nicht erreichbar (kein Logging)
       }
     },
-    async status() {
-      const res = await http.get(`${base()}/status`, { connectTimeout: CONNECT_TIMEOUT, readTimeout: CONNECT_TIMEOUT })
-      if (!isOk(res.status)) throw new Error(`Status fehlgeschlagen (HTTP ${res.status})`)
+    async status(o) {
+      const res = await http.get(`${base()}/status`, { connectTimeout: CONNECT_TIMEOUT, readTimeout: CONNECT_TIMEOUT, ...(o?.passive ? { passive: true } : {}) })
+      if (!isOk(res.status)) throw failure('Status fehlgeschlagen', res)
       return parseStatus(res.data)
     },
     async typeText({ text: raw, os, delayMs }) {
@@ -189,7 +223,7 @@ export function createPicoClient(
         }
         if (!isOk(res.status)) {
           const partial = typedTotal > 0 ? `, ${typedTotal} Zeichen bereits getippt` : ''
-          throw new Error(`Senden fehlgeschlagen (HTTP ${res.status}${partial})`)
+          throw failure('Senden fehlgeschlagen', res, partial)
         }
         const typed = Number((res.data as Record<string, unknown> | null)?.typed ?? 0)
         typedTotal += Number.isFinite(typed) ? typed : 0
@@ -197,30 +231,31 @@ export function createPicoClient(
       return { typed: typedTotal }
     },
     async typeStatus() {
-      const res = await http.get(`${base()}/type/status`, { connectTimeout: TYPE_STATUS_TIMEOUT, readTimeout: TYPE_STATUS_TIMEOUT })
+      // keepAlive false: Fortschrittsabfragen verlängern die Bluetooth-Frist nicht (die kommt aus der Tippzeit).
+      const res = await http.get(`${base()}/type/status`, { connectTimeout: TYPE_STATUS_TIMEOUT, readTimeout: TYPE_STATUS_TIMEOUT, keepAlive: false })
       if (res.status === 404) return null // Firmware vor 0.4.0
-      if (!isOk(res.status)) throw new Error(`Fortschritt nicht abrufbar (HTTP ${res.status})`)
+      if (!isOk(res.status)) throw failure('Fortschritt nicht abrufbar', res)
       return parseTyping(res.data)
     },
     async typeControl(action) {
       const res = await http.post(`${base()}/type/${action}`, {}, { connectTimeout: TYPE_STATUS_TIMEOUT, readTimeout: TYPE_STATUS_TIMEOUT })
       if (res.status === 404 || res.status === 409) return null // aeltere Firmware bzw. kein laufender Auftrag
-      if (!isOk(res.status)) throw new Error(`Steuerung fehlgeschlagen (HTTP ${res.status})`)
+      if (!isOk(res.status)) throw failure('Steuerung fehlgeschlagen', res)
       return parseTyping(res.data)
     },
     // --- Text fuer den Knopf (Firmware ab 0.5.0). Der Text geht nur im Body bzw. als Antwort,
     // nie in die URL, und wird nicht geloggt.
-    async storedInfo() {
-      const res = await http.get(`${base()}/stored`, { connectTimeout: CONNECT_TIMEOUT, readTimeout: CONNECT_TIMEOUT })
+    async storedInfo(o) {
+      const res = await http.get(`${base()}/stored`, { connectTimeout: CONNECT_TIMEOUT, readTimeout: CONNECT_TIMEOUT, ...(o?.passive ? { passive: true } : {}) })
       if (res.status === 404) return null // Firmware vor 0.5.0
-      if (!isOk(res.status)) throw new Error(`Abfrage fehlgeschlagen (HTTP ${res.status})`)
+      if (!isOk(res.status)) throw failure('Abfrage fehlgeschlagen', res)
       return parseStoredInfo(res.data)
     },
     async storedText() {
       const res = await http.get(`${base()}/stored/text`, { connectTimeout: CONNECT_TIMEOUT, readTimeout: CONNECT_TIMEOUT, responseType: 'text' })
       if (res.status === 403) throw new ButtonRequiredError()
       if (res.status === 404) return ''
-      if (!isOk(res.status)) throw new Error(`Laden fehlgeschlagen (HTTP ${res.status})`)
+      if (!isOk(res.status)) throw failure('Laden fehlgeschlagen', res)
       return typeof res.data === 'string' ? res.data : ''
     },
     async storeText({ text: raw, os, delayMs, savedAt, name }) {
@@ -231,20 +266,20 @@ export function createPicoClient(
       if (res.status === 403) throw new ButtonRequiredError()
       if (res.status === 409) throw new Error('Die Bridge tippt gerade. Bitte warten und erneut speichern.')
       if (res.status === 422) throw new TextNotAllowedError(parseBody(res.data)?.reason === 'control' ? 'control' : 'command')
-      if (!isOk(res.status)) throw new Error(`Speichern fehlgeschlagen (HTTP ${res.status})`)
+      if (!isOk(res.status)) throw failure('Speichern fehlgeschlagen', res)
       const chars = Number(parseBody(res.data)?.chars ?? 0)
       return { chars: Number.isFinite(chars) ? chars : 0 }
     },
     async clearStored() {
       const res = await http.post(`${base()}/stored/clear`, {}, { connectTimeout: CONNECT_TIMEOUT, readTimeout: CONNECT_TIMEOUT })
       if (res.status === 403) throw new ButtonRequiredError()
-      if (!isOk(res.status)) throw new Error(`Entfernen fehlgeschlagen (HTTP ${res.status})`)
+      if (!isOk(res.status)) throw failure('Entfernen fehlgeschlagen', res)
     },
     async setConfig({ ssidId }): Promise<PicoConfigResult> {
       // Vorvalidierung: ungültige ID erzeugt KEINEN Request (Server bleibt maßgeblich).
       if (!isValidSsidId(ssidId)) throw new Error('Ungültige Bridge-ID (erlaubt: A-Z a-z 0-9 _ -, max. 23 Zeichen)')
       const res = await http.post(`${base()}/config`, { ssidId }, { connectTimeout: CONNECT_TIMEOUT, readTimeout: CONNECT_TIMEOUT })
-      if (!isOk(res.status)) throw new Error(`Konfiguration fehlgeschlagen (HTTP ${res.status})`)
+      if (!isOk(res.status)) throw failure('Konfiguration fehlgeschlagen', res)
       const o = parseBody(res.data)
       return { ok: o?.ok === true, restartRequired: o?.restartRequired === true }
     },
@@ -255,21 +290,21 @@ export function createPicoClient(
     async otaBegin(manifest: OtaManifest): Promise<OtaBeginResult> {
       const body = { size: manifest.size, sha256: manifest.sha256, sig: manifest.sigB64 }
       const res = await http.post(`${base()}/ota/begin`, body, { connectTimeout: CONNECT_TIMEOUT, readTimeout: OTA_CHUNK_TIMEOUT })
-      if (!isOk(res.status)) throw new Error(`Update-Start fehlgeschlagen (HTTP ${res.status})`)
+      if (!isOk(res.status)) throw failure('Update-Start fehlgeschlagen', res)
       const o = parseBody(res.data)
       const chunkMax = Number(o?.chunkMax)
       return { ok: o?.ok === true, chunkMax: Number.isFinite(chunkMax) && chunkMax > 0 ? chunkMax : OTA_CHUNK_FALLBACK }
     },
     async otaChunk({ offset, dataB64 }): Promise<{ received: number }> {
       const res = await http.post(`${base()}/ota/chunk`, { offset, dataB64 }, { connectTimeout: CONNECT_TIMEOUT, readTimeout: OTA_CHUNK_TIMEOUT })
-      if (!isOk(res.status)) throw new Error(`Update-Upload fehlgeschlagen (HTTP ${res.status})`)
+      if (!isOk(res.status)) throw failure('Update-Upload fehlgeschlagen', res)
       const received = Number(parseBody(res.data)?.received)
       return { received: Number.isFinite(received) ? received : 0 }
     },
     async otaCommit(): Promise<{ rebooting: boolean }> {
       // Verifikation (SHA-256 + Ed25519) läuft auf dem Pico → großzügiger Timeout.
       const res = await http.post(`${base()}/ota/commit`, {}, { connectTimeout: CONNECT_TIMEOUT, readTimeout: OTA_COMMIT_TIMEOUT })
-      if (!isOk(res.status)) throw new Error(`Update abgelehnt (HTTP ${res.status})`)
+      if (!isOk(res.status)) throw failure('Update abgelehnt', res)
       return { rebooting: parseBody(res.data)?.rebooting === true }
     },
   }

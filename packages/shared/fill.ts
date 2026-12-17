@@ -65,17 +65,18 @@ export function fillValue(field: Field, fill?: FieldFill): string | null {
   // sitzt bewusst HIER: so bekommt jeder Aufrufer sie automatisch richtig, ohne sie zu kennen.
   const f = fill ?? defaultFill(field)
   if (f.state === 'excluded' || f.state === 'function') return null // 'function' gehoert nicht ans Feld
-  if (f.state === 'custom') return f.value // bei Multi ist value bereits der verkettete Fliesstext
+  if (f.state === 'custom') return multiText(field, f) ?? f.value // Einfachauswahl/Freitext: der gespeicherte Text
   // confirmed bei „startet ohne Auswahl": nichts gewaehlt -> nichts auszugeben (null, damit auch ein
   // eingeschalteter Feldtitel keine leere Zeile erzeugt; isFilled bleibt false -> Pflichtfeld „noch offen").
   if (startsEmpty(field)) return null
   return defaultOptionValue(field) // confirmed: Standardwert
 }
 
-/** Mehrfachauswahl mit `defaultEmpty`: keine Option vorausgewaehlt. Nur mit multiple + echten Optionen wirksam -
- *  sonst bleibt alles beim Bestand (Standard-Option). */
+/** Auswahl mit `defaultEmpty` („startet ohne Auswahl“): keine Option vorausgewaehlt. Bei Mehrfachauswahl seit 1.6.0,
+ *  bei Einzelauswahl seit 3.0.0 (Maintainer 2026-12-09). Nur mit echten Optionen wirksam - ein Textfeld bleibt beim
+ *  Bestand (Standardwert). */
 export function startsEmpty(field: Field): boolean {
-  return !!field.multiple && !!field.defaultEmpty && !!field.options?.some((o) => o !== '')
+  return !!field.defaultEmpty && !!field.options?.some((o) => o !== '')
 }
 
 /** „confirmed"-Ausgabewert eines Felds: der Standardwert. Bei einem Select MUSS er eine (nicht-leere)
@@ -87,8 +88,13 @@ export function defaultOptionValue(field: Field): string {
 }
 
 // --- Multi-Select (optional, Feld.multiple) -------------------------------------------------------
-// Rein logisch + node-getestet. Der Ausgabe-Renderer bleibt unveraendert (er liest custom.value, das bei
-// Multi bereits der verkettete Fliesstext ist). values ist die DISKRETE Auswahl fuer die Checkbox-Anzeige.
+// Rein logisch + node-getestet. values ist die DISKRETE Auswahl in der Reihenfolge, in der sie angetippt wurde
+// (ab 3.0.0, Maintainer 2026-12-09: „In der Vorschau soll es natuerlich sofort richtig angezeigt werden“). Die
+// Ausgabe-Reihenfolge (Liste oder wie angeklickt, „immer vorn“ zuerst) und der Trenner werden bei jeder Ausgabe aus
+// values und den AKTUELLEN Einstellungen abgeleitet (fillValue/multiText): Wer die Einstellungen im laufenden Einsatz
+// aendert, sieht sofort den passenden Text, und beim Wiedereinschalten kommt die Klick-Reihenfolge zurueck.
+// custom.value bleibt der zuletzt gespeicherte Fliesstext: aeltere App-Versionen lesen nur ihn. Entwuerfe aus
+// aelteren Versionen (values in Listenreihenfolge) bleiben gueltig: ihre Reihenfolge gilt als Klick-Reihenfolge.
 
 /** Trenner einer Mehrfachauswahl aus der Vorlage (`multiSeparator`). Fehlt er, ist leer oder kein Text,
  *  gilt die deutsche Aufzaehlung (undefined). Zeilenumbrueche entfallen: sie wuerden beim Eintippen ueber
@@ -109,8 +115,34 @@ export function joinFieldValues(values: readonly string[], separator?: string): 
   return v.slice(0, -1).join(', ') + ' und ' + v[v.length - 1]
 }
 
-/** Auswahl in options-Reihenfolge bringen; Werte ausserhalb der options (Freitext) ans Ende, in Eingabe-
- *  reihenfolge. Sorgt fuer stabile, vorhersehbare Ausgabe unabhaengig von der Tipp-/Tap-Reihenfolge. */
+/** Mehrfachauswahl mit „Reihenfolge wie angeklickt“ (`selectionOrder: 'clicked'`, ab App 3.0.0): die Auswahl
+ *  bleibt in der Reihenfolge, in der sie angetippt wurde. Nur mit `multiple` wirksam. */
+export function keepsClickOrder(field: Field): boolean {
+  return field.multiple === true && field.selectionOrder === 'clicked'
+}
+
+/** Mehrfachauswahl: Optionen, die „immer vorn“ stehen (`pinnedOptions`, ab App 3.0.0), in der Reihenfolge der
+ *  Optionsliste. Nur echte Optionen zaehlen; ohne `multiple` keine. */
+export function pinnedOptionsOf(field: Field): string[] {
+  if (field.multiple !== true || !Array.isArray(field.pinnedOptions) || !field.pinnedOptions.length) return []
+  const pinned = new Set(field.pinnedOptions)
+  return [...new Set((field.options ?? []).filter((o) => o !== '' && pinned.has(o)))]
+}
+
+/** Auswahl ordnen. Standard: in options-Reihenfolge, Werte ausserhalb der options (Freitext) ans Ende, in Eingabe-
+ *  reihenfolge - stabile, vorhersehbare Ausgabe unabhaengig von der Tipp-/Tap-Reihenfolge. Mit „Reihenfolge wie
+ *  angeklickt“ bleibt die Eingabereihenfolge (nur Doppelte entfallen); die Standard-Option steht als zuerst
+ *  gewaehlt vorn, weil sie die Auswahl eroeffnet (multiPicked). Optionen „immer vorn“ stehen in jedem Fall zuerst,
+ *  untereinander in Listenreihenfolge. */
+function orderSelection(field: Field, sel: readonly string[]): string[] {
+  const ordered = keepsClickOrder(field) ? [...new Set(sel)] : orderByOptions(field, sel)
+  const pinned = pinnedOptionsOf(field)
+  if (!pinned.length) return ordered
+  const chosen = new Set(ordered)
+  const front = pinned.filter((o) => chosen.has(o))
+  return [...front, ...ordered.filter((o) => !front.includes(o))]
+}
+
 function orderByOptions(field: Field, sel: readonly string[]): string[] {
   // Optionen deduplizieren (wie der Single-Select-Pfad: kein Doppel-checked/Doppel-Ausgabe bei versehentlich
   // gleichen Options-Strings) und Freitext-Werte ausserhalb der options einmalig ans Ende.
@@ -121,25 +153,54 @@ function orderByOptions(field: Field, sel: readonly string[]): string[] {
 }
 
 /** Eine Option in einer Multi-Auswahl umschalten — mit Exklusiv-Logik: eine exklusive Option ("Keine/
- *  Normal") verdraengt alles andere; jede andere Auswahl verdraengt die exklusiven. Ausgabe options-geordnet. */
+ *  Normal") verdraengt alles andere; jede andere Auswahl verdraengt die exklusiven. `current` und das Ergebnis
+ *  sind in Klick-Reihenfolge (multiPicked): eine neu gewaehlte Option kommt ans Ende, auch eine zuvor abgewaehlte.
+ *  Geordnet fuer die Ausgabe wird erst in multiFill/fillValue. */
 export function toggleMultiOption(current: readonly string[], option: string, field: Field): string[] {
   const exclusive = new Set(field.exclusiveOptions ?? [])
   let next: string[]
   if (current.includes(option)) next = current.filter((o) => o !== option)
   else if (exclusive.has(option)) next = [option]
   else next = [...current.filter((o) => !exclusive.has(o)), option]
-  return orderByOptions(field, next)
+  return [...new Set(next)]
 }
 
-/** Aktuell gewaehlte Optionen aus dem Fuellzustand (fuer die Checkbox-/Chip-Anzeige eines Multi-Felds).
- *  Defensiv: custom OHNE values (alte/Single-Daten) -> [value]; confirmed -> die Standard-Option. */
-export function multiSelected(field: Field, fill?: FieldFill): string[] {
+/** Gewaehlte Optionen in Klick-Reihenfolge, wie gespeichert - die Eingabe fuer toggleMultiOption und fuer das
+ *  Merken beim Wechsel auf „nicht erhoben“ (prevValues). Defensiv: custom OHNE values (alte/Single-Daten) ->
+ *  [value]; confirmed -> die Standard-Option (sie eroeffnet die Auswahl und gilt als zuerst gewaehlt). */
+export function multiPicked(field: Field, fill?: FieldFill): string[] {
   const f = fill ?? defaultFill(field)
   if (f.state === 'excluded' || f.state === 'function') return []
-  if (f.state === 'custom') return orderByOptions(field, f.values ?? (f.value ? [f.value] : []))
+  if (f.state === 'custom') return [...new Set(f.values ?? (f.value ? [f.value] : []))]
   if (startsEmpty(field)) return [] // „startet ohne Auswahl": ✓ heisst hier keine Vorauswahl
   const d = defaultOptionValue(field)
   return d ? [d] : []
+}
+
+/** Aktuell gewaehlte Optionen in der Reihenfolge der Ausgabe (Checkbox-/Chip-Anzeige, Zusammenfassung). */
+export function multiSelected(field: Field, fill?: FieldFill): string[] {
+  return orderSelection(field, multiPicked(field, fill))
+}
+
+/** Ausgabetext einer Mehrfachauswahl aus der gespeicherten Auswahl und den aktuellen Einstellungen (Reihenfolge,
+ *  „immer vorn“, Trenner). null, wenn das Feld keine Mehrfachauswahl ist oder der Eintrag keine Auswahl traegt
+ *  (eigener Text ✎, alte Daten ohne values): dann gilt der gespeicherte Text. */
+function multiText(field: Field, f: Extract<FieldFill, { state: 'custom' }>): string | null {
+  if (field.multiple !== true || !Array.isArray(f.values)) return null
+  const v = orderSelection(field, f.values.filter((s) => typeof s === 'string' && s.trim() !== ''))
+  return v.length ? joinFieldValues(v, multiSeparatorOf(field)) : null
+}
+
+/** Nummern-Marke im Einsatz (Mehrfachauswahl mit „Reihenfolge wie angeklickt“): gewaehlte Option -> ihre Stelle im
+ *  Protokolltext (1, 2, 3 …, „immer vorn“ zuerst). Dieselbe Reihenfolge wie die Ausgabe (multiSelected = fillValue).
+ *  Ohne den Schalter leer: dann gilt die Listenreihenfolge, die man ohnehin sieht. */
+export function selectionRanks(field: Field, fill?: FieldFill): Map<string, number> {
+  const ranks = new Map<string, number>()
+  if (!keepsClickOrder(field)) return ranks
+  multiSelected(field, fill).forEach((o) => {
+    if (!ranks.has(o)) ranks.set(o, ranks.size + 1)
+  })
+  return ranks
 }
 
 /** Fuellzustand aus einer Multi-Auswahl ableiten — der „Status steckt in der Auswahl": leer = excluded,
@@ -151,12 +212,13 @@ export function multiFill(field: Field, selection: readonly string[]): FieldFill
   // verdraengt sie alle anderen — auch wenn sie ueber Freitext (allowCustom) mit exaktem Options-Namen kam.
   const chosenExcl = sel.filter((s) => (field.exclusiveOptions ?? []).includes(s))
   if (chosenExcl.length) sel = [chosenExcl[chosenExcl.length - 1]]
-  const v = orderByOptions(field, sel)
+  const picked = [...new Set(sel)] // gespeichert in Klick-Reihenfolge
+  const v = orderSelection(field, picked) // Ausgabe nach den aktuellen Einstellungen
   // „startet ohne Auswahl": die leere Auswahl IST der Ausgangszustand (✓), nicht „nicht erhoben".
   if (v.length === 0) return startsEmpty(field) ? { state: 'confirmed' } : { state: 'excluded' }
   const d = defaultOptionValue(field)
   if (!startsEmpty(field) && v.length === 1 && v[0] === d) return { state: 'confirmed' }
-  return { state: 'custom', value: joinFieldValues(v, multiSeparatorOf(field)), values: v }
+  return { state: 'custom', value: joinFieldValues(v, multiSeparatorOf(field)), values: picked }
 }
 
 /** Vorbelegung des ✎-Freitexts („individuell") eines Auswahlfelds beim Wechsel aus der Auswahl (✓).

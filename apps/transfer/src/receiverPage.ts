@@ -55,7 +55,16 @@ export const RECEIVER_CORE = `(function () {
     var pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv }, key, ct);
     return new TextDecoder().decode(pt);
   }
-  return { fromB64url: fromB64url, parseFragment: parseFragment, decrypt: decrypt, editorFor: editorFor };
+  // Uebergabe an den Editor: Er meldet sich (READY), sobald er bereit ist, und bekommt den Inhalt zurueck. Antwort
+  // nur an das Fenster, das diese Seite selbst geoeffnet hat, und nur an die Adresse des gewaehlten Editors.
+  var READY = 'resqdocs-editor-ready';
+  var CONTENT = 'resqdocs-transfer-content';
+  function editorHandoff(ev, editorWin, editorUrl, text) {
+    if (!editorWin || !ev || ev.source !== editorWin || ev.origin !== editorUrl) return null;
+    if (!ev.data || ev.data.type !== READY || typeof text !== 'string' || !text) return null;
+    return { type: CONTENT, text: text };
+  }
+  return { fromB64url: fromB64url, parseFragment: parseFragment, decrypt: decrypt, editorFor: editorFor, editorHandoff: editorHandoff };
 })`
 
 // Signet der Webseite (resqdocs.app/signet.svg) als data:-Bild: die CSP erlaubt nur img-src 'self' data:.
@@ -74,13 +83,13 @@ function ogMeta(base: string, title: string, description: string): string {
 <meta property="og:image:type" content="image/png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
-<meta property="og:image:alt" content="ResQDocs: Vorlage empfangen, Ende-zu-Ende verschlüsselt" />
+<meta property="og:image:alt" content="ResQDocs: Inhalt empfangen, Ende-zu-Ende verschlüsselt" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="description" content="${description}" />`
 }
 
-export const OG_TITLE = 'Vorlage für ResQDocs empfangen'
-export const OG_DESCRIPTION = 'Jemand teilt eine Vorlage mit dir. Tippen, um sie in der ResQDocs-App oder im Browser zu öffnen.'
+export const OG_TITLE = 'Inhalt für ResQDocs empfangen'
+export const OG_DESCRIPTION = 'Jemand teilt eine Protokollvorlage, Textvorlage oder einen Protokollbaustein mit dir. Tippen, um es in der ResQDocs-App oder im Browser zu öffnen.'
 
 // Gestaltung wie resqdocs.app (site.css): Navy-Kopf mit Signet und „# … ===“-Zeile, weiße Karten, Navy-Fuß.
 // Systemschrift wie auf der Webseite; keine externen Requests.
@@ -163,12 +172,12 @@ const FOOT = `<footer class="foot"><div class="wrap">
 export function receiverHtml(base: string): string {
   return `<!doctype html>
 <html lang="de">
-${head(base, 'ResQDocs — Vorlage empfangen')}
+${head(base, 'ResQDocs — Inhalt empfangen')}
 <!-- Strenge CSP: keine externen Requests möglich (nur same-origin fetch), Inline-JS/CSS erlaubt. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'" />
 </head>
 <body>
-${top('Vorlage empfangen', 'Verschlüsselt geteilt. Der Schlüssel steckt nur in diesem Link und wurde nie an unseren Server gesendet.', true)}
+${top('Inhalt empfangen', 'Verschlüsselt geteilt. Der Schlüssel steckt nur in diesem Link und wurde nie an unseren Server gesendet.', true)}
 <main><div class="wrap">
 
   <div id="nolink" class="hide"><div class="card">
@@ -203,7 +212,7 @@ ${top('Vorlage empfangen', 'Verschlüsselt geteilt. Der Schlüssel steckt nur in
       <button id="dlBtn" class="primary">Als Datei herunterladen</button>
       <button id="editorBtn">Im Online-Editor öffnen</button>
       <button id="copyBtn">Kopieren</button>
-      <p class="sm">Beim Öffnen im Editor wird der Inhalt in die Zwischenablage kopiert, damit du ihn dort unter „Import“ einfügen kannst.</p>
+      <p class="sm">Der Editor öffnet den Inhalt direkt zum Übernehmen. Zusätzlich liegt er in der Zwischenablage, falls du ihn dort unter „Import“ einfügen musst.</p>
     </div>
     <div class="card" style="margin-top:.9rem">
       <p class="sm"><b>So übernimmst du sie in der App</b></p>
@@ -223,24 +232,26 @@ var EDITOR = RQD.editorFor(location.search);
 var EDITOR_URL = EDITOR.url;
 $('editorBtn').textContent = EDITOR.label;
 var HEAD = {
-  nolink:  ['Vorlagen-Transfer', 'Verschlüsselte Übergabe von Vorlagen, Abschnitten und Textbausteinen zwischen Geräten.'],
-  ready:   ['Eine Vorlage wartet auf dich', 'Verschlüsselt geteilt. Der Schlüssel steckt nur in diesem Link und wurde nie an unseren Server gesendet.'],
+  nolink:  ['Vorlagen-Transfer', 'Verschlüsselte Übergabe von Protokollvorlagen, Protokollbausteinen und Textvorlagen zwischen Geräten.'],
+  ready:   ['Ein Inhalt aus ResQDocs wartet auf dich', 'Verschlüsselt geteilt. Der Schlüssel steckt nur in diesem Link und wurde nie an unseren Server gesendet.'],
   loading: ['Wird geöffnet …', 'Der Inhalt wird abgerufen und in deinem Browser entschlüsselt.'],
   error:   ['Das hat nicht geklappt', 'Der Link konnte nicht geöffnet werden.'],
   gone:    ['Dieser Link ist nicht mehr gültig', 'Abgelaufen, schon übernommen oder unvollständig.'],
-  result:  ['Vorlage empfangen', 'Entschlüsselt, nur in deinem Browser.']
+  result:  ['Inhalt empfangen', 'Entschlüsselt, nur in deinem Browser.']
 };
 function setHead(key){ $('htitle').textContent = HEAD[key][0]; $('hlead').textContent = HEAD[key][1]; }
 function show(id, headKey){ ['nolink','ready','loading','error','result'].forEach(function(s){ $(s).className = (s===id)?'':'hide'; }); setHead(headKey || id); }
 function fail(msg, gone){ $('errMsg').textContent = msg; show('error', gone ? 'gone' : 'error'); }
 
 var KIND = {
-  'resqdocs-protocol': { label: 'Vorlage', slug: 'vorlage', section: 'Vorlagen' },
-  'resqdocs-block':    { label: 'Baustein', slug: 'baustein', section: 'Bausteine' },
-  'resqdocs-snippet':  { label: 'Textbaustein', slug: 'textbaustein', section: 'Textbausteine' }
+  'resqdocs-protocol': { label: 'Protokollvorlage', slug: 'protokollvorlage' },
+  'resqdocs-block':    { label: 'Protokollbaustein', slug: 'protokollbaustein' },
+  'resqdocs-snippet':  { label: 'Textvorlage', slug: 'textvorlage' }
 };
+// Ein Weg für alle drei Arten: „Aus Datei importieren…“ in der Gruppe Protokollvorlagen nimmt jede Art an.
+var HOWTO = 'ResQDocs-App öffnen → Tab „Vorlagen“ → Gruppe „Protokollvorlagen“ → „Aus Datei importieren…“ (nimmt alle drei Arten an) → die heruntergeladene Datei wählen. Oder im Online-Editor auf „Import“ und den Inhalt einfügen.';
 var lastText = '';
-var lastSlug = 'vorlage';
+var lastSlug = 'protokollvorlage';
 
 function present(text){
   lastText = text;
@@ -251,12 +262,12 @@ function present(text){
     var t = (obj && obj.tree && obj.tree.title) || (obj && obj.snippet && obj.snippet.title);
     title = typeof t === 'string' ? t : ''; // Nicht-String-Titel nicht als „[object Object]" anzeigen
   } catch (e) { /* kein JSON -> generisch anzeigen */ }
-  var k = kind || { label: 'Inhalt', slug: 'vorlage', section: 'Vorlagen' };
+  var k = kind || { label: 'Inhalt', slug: 'protokollvorlage' };
   lastSlug = k.slug;
   $('kind').textContent = '# ' + k.label;
   $('rtitle').textContent = title || '(ohne Titel)';
   $('raw').value = text;
-  $('howto').textContent = 'ResQDocs-App öffnen → Bereich „' + k.section + '" → Import → die heruntergeladene Datei wählen. Oder im Online-Editor auf „Import" und den Inhalt einfügen.';
+  $('howto').textContent = HOWTO;
   show('result');
   $('htitle').textContent = k.label + ' empfangen';
 }
@@ -332,10 +343,18 @@ $('copyBtn').addEventListener('click', async function(){
   try { await navigator.clipboard.writeText(lastText); $('copyBtn').textContent = 'Kopiert'; setTimeout(function(){ $('copyBtn').textContent='Kopieren'; }, 2000); }
   catch (e) { $('raw').focus(); $('raw').select(); }
 });
+// Der Editor bekommt den schon entschluesselten Inhalt per postMessage (nie ueber einen Server, nie in der Adresse).
+// Erneut abrufen kann er ihn nicht: Bei „1× lesen" ist der Link mit dem Abruf hier verbraucht. Darum ohne
+// 'noopener': Der Editor braucht den Bezug zu dieser Seite, um sich zu melden (er kappt ihn nach der Uebergabe).
+var editorWin = null;
+window.addEventListener('message', function(ev){
+  var reply = RQD.editorHandoff(ev, editorWin, EDITOR_URL, lastText);
+  if (reply) { editorWin.postMessage(reply, EDITOR_URL); editorWin = null; }
+});
 $('editorBtn').addEventListener('click', function(){
   // window.open SYNCHRON zuerst (vor jedem await) — sonst verwirft iOS-Safari das Popup, weil das
-  // User-Aktivierungs-Token an der ersten await-Grenze verbraucht ist. Clipboard danach (best effort).
-  window.open(EDITOR_URL, '_blank', 'noopener');
+  // User-Aktivierungs-Token an der ersten await-Grenze verbraucht ist. Clipboard danach (Rueckfall).
+  editorWin = window.open(EDITOR_URL + '/#empfang', '_blank');
   try { navigator.clipboard.writeText(lastText).catch(function(){}); } catch (e) { /* Nutzer kann manuell kopieren */ }
 });
 

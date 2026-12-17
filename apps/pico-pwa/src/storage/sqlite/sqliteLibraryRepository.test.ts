@@ -17,12 +17,13 @@ test('Migration ist idempotent', async () => {
   assert.ok(client.hasTable(LIBRARY_PROTOCOLS_TABLE))
 })
 
-test('user_version: frisch 0, nach Migration LATEST (=10), idempotent; alle Tabellen', async () => {
+test('user_version: frisch 0, nach Migration LATEST (=13, Datenstand-Zähler), idempotent; alle Tabellen', async () => {
   const client = createFakeSqlClient()
   assert.equal(await getUserVersion(client), 0)
   assert.equal(await runMigrations(client), LATEST_VERSION)
   assert.equal(await getUserVersion(client), LATEST_VERSION)
-  assert.equal(LATEST_VERSION, 10)
+  assert.equal(LATEST_VERSION, 13)
+  assert.ok(client.hasTable('data_rev')) // Datenstand-Zähler (Migration v13)
   assert.ok(client.hasTable('library_protocols'))
   assert.ok(client.hasTable('library_blocks'))
   assert.ok(client.hasTable('library_snippets'))

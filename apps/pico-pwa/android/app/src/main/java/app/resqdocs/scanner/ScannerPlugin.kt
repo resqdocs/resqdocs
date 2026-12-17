@@ -28,6 +28,10 @@ import com.getcapacitor.annotation.PermissionCallback
  * Kamerabild) tragen 'found' und 'cancelled' ausserdem multiOn = letzte Schalterstellung. Ohne diese
  * Optionen bleibt die Rueckgabe wie oben.
  *
+ * Zoom: Option rememberedZoom (gemerkter Zoom der Scan-Art, 1 = Hauptlinse) setzt die ScanActivity sofort statt des
+ * Start-Zooms. 'found' und 'cancelled' tragen zoom (Zoom beim Schliessen, fehlt ohne laufende Kamera) und
+ * userZoomed (selbst gezoomt); die App merkt sich den Zoom nur bei userZoomed.
+ *
  * Datenschutz (harte Grenze): Kamerabilder bleiben im Arbeitsspeicher der ScanActivity und werden nie
  * gespeichert, geloggt oder uebertragen. An die WebView geht nur der gelesene Inhalt. Weder dieses Plugin
  * noch die Activity enthalten Netzwerkcode; CameraX und ZXing-C++ ebenso nicht (geprueft).
@@ -38,8 +42,15 @@ import com.getcapacitor.annotation.PermissionCallback
 )
 class ScannerPlugin : Plugin() {
 
+    /**
+     * Callback-ID des Aufrufs, dessen ScanActivity zuletzt gestartet wurde und noch keine Antwort bekam.
+     * scan() laeuft im Plugin-Thread von Capacitor, scanResult im Haupt-Thread.
+     */
+    @Volatile private var activeCallId: String? = null
+
     @PluginMethod
     fun scan(call: PluginCall) {
+        supersedePending()
         if (getPermissionState("camera") != PermissionState.GRANTED) {
             requestPermissionForAlias("camera", call, "cameraPermissionCallback")
             return
@@ -56,15 +67,43 @@ class ScannerPlugin : Plugin() {
         }
     }
 
+    /**
+     * Ein neuer Scan loest einen noch offenen Vorgaenger ab: Dessen Aufruf bekommt sofort
+     * { status: 'cancelled', diag: 'superseded' }, statt ewig zu haengen (die App verwirft die Antwort,
+     * nativeScanner.ts liefert dafuer 'superseded'). Gemerkt ist er ueber Bridge.saveCall, das
+     * startActivityForResult ausfuehrt; eine noch laufende alte ScanActivity schliesst die neue beim Start.
+     */
+    private fun supersedePending() {
+        val previousId = activeCallId ?: return
+        activeCallId = null
+        val previous = bridge.getSavedCall(previousId) ?: return
+        bridge.releaseCall(previous)
+        previous.resolve(JSObject().put("status", "cancelled").put("diag", "superseded"))
+    }
+
     private fun startScan(call: PluginCall) {
         val intent = Intent(context, ScanActivity::class.java)
         ScanOptions.fromCall(call).writeTo(intent)
+        // Die ScanActivity gibt die ID mit dem Ergebnis zurueck, so ist die Antwort eines abgeloesten Scans erkennbar.
+        intent.putExtra(ScanActivity.EXTRA_CALL_ID, call.callbackId)
+        activeCallId = call.callbackId
         startActivityForResult(call, intent, "scanResult")
     }
 
+    /**
+     * Capacitor 8 sucht den Aufruf ueber Bridge.getSavedCall und uebergibt null, wenn er dort fehlt. Mit einem
+     * nicht-null-Parameter endete das in einer NullPointerException, die Capacitor nur protokolliert; das Promise
+     * blieb dann fuer immer offen. Deshalb nullable und ohne Aufruf nichts tun.
+     */
     @ActivityCallback
-    private fun scanResult(call: PluginCall, result: ActivityResult) {
+    private fun scanResult(pending: PluginCall?, result: ActivityResult) {
+        val call = pending ?: return
         val data = result.data
+        // Antwort einer abgeloesten ScanActivity: Ihr Aufruf ist schon beantwortet, der aktuelle wartet weiter.
+        val resultCallId = data?.getStringExtra(ScanActivity.EXTRA_CALL_ID)
+        if (resultCallId != null && resultCallId != call.callbackId) return
+        if (activeCallId == call.callbackId) activeCallId = null
+        bridge.releaseCall(call)
         val diag = data?.getStringExtra(ScanActivity.EXTRA_DIAG) ?: ""
         when (result.resultCode) {
             Activity.RESULT_OK -> {
@@ -98,6 +137,7 @@ class ScannerPlugin : Plugin() {
                 if (data.hasExtra(ScanActivity.EXTRA_MULTI_ON)) {
                     out.put("multiOn", data.getBooleanExtra(ScanActivity.EXTRA_MULTI_ON, false))
                 }
+                putZoom(out, data)
                 call.resolve(out)
             }
             ScanActivity.RESULT_CAMERA_ERROR ->
@@ -107,8 +147,17 @@ class ScannerPlugin : Plugin() {
                 if (data != null && data.hasExtra(ScanActivity.EXTRA_MULTI_ON)) {
                     out.put("multiOn", data.getBooleanExtra(ScanActivity.EXTRA_MULTI_ON, false))
                 }
+                if (data != null) putZoom(out, data)
                 call.resolve(out)
             }
         }
+    }
+
+    /** Zoom beim Schliessen und ob der Nutzer selbst gezoomt hat (nur dann merkt die App ihn sich). */
+    private fun putZoom(out: JSObject, data: Intent) {
+        if (data.hasExtra(ScanActivity.EXTRA_ZOOM)) {
+            out.put("zoom", data.getFloatExtra(ScanActivity.EXTRA_ZOOM, 1f).toDouble())
+        }
+        out.put("userZoomed", data.getBooleanExtra(ScanActivity.EXTRA_USER_ZOOMED, false))
     }
 }

@@ -1,8 +1,10 @@
 <script setup lang="ts">
-/** Die Icons der Tab-Leiste. Eine Quelle, damit ein Verweis auf einen Tab genauso aussieht wie der Tab selbst. */
+/** Die Icons der Tab-Leiste. Eine Quelle, damit ein Verweis auf einen Tab genauso aussieht wie der Tab selbst.
+ *  'baustein': die vier Quadrate des früheren Tabs Bausteine, weiter als Bild für Textvorlagen und Protokollbausteine
+ *  (Tour, „Textvorlage einfügen“), seit 2026-12-16 kein Tab mehr. */
 import type { TabName } from '../terms.ts'
 
-defineProps<{ tab: TabName }>()
+defineProps<{ tab: TabName | 'baustein' }>()
 </script>
 
 <template>
@@ -17,7 +19,7 @@ defineProps<{ tab: TabName }>()
       <path d="M4 7v12a2 2 0 0 0 2 2h11" />
       <path d="M11.5 8h5M11.5 11.5h5" />
     </template>
-    <template v-else-if="tab === 'bausteine'">
+    <template v-else-if="tab === 'baustein'">
       <rect x="4" y="4" width="7" height="7" rx="1.5" />
       <rect x="13" y="4" width="7" height="7" rx="1.5" />
       <rect x="4" y="13" width="7" height="7" rx="1.5" />

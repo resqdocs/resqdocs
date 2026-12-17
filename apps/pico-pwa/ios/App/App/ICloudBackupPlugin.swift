@@ -10,7 +10,7 @@ import Capacitor
  * Byte-Transport — die gerätescoped/append-only-Rotation liegt unverändert in cloudBackup.ts/useBackup.ts und
  * ist robust gegen Nutzer-Eingriffe in „Dateien" (strikte Namensprüfung; ein Gerät löscht nie fremde Stände).
  *
- * NUR Vorlagen/Textbausteine, KEINE Patientendaten. Kein Logging von Inhalten, keine Fremd-Server.
+ * NUR Protokollvorlagen, Protokollbausteine und Textvorlagen, KEINE Patientendaten. Kein Logging von Inhalten, keine Fremd-Server.
  * Jeder Zugriff läuft über NSFileCoordinator (Reader-Writer-Lock gegen den iCloud-Daemon).
  */
 @objc(ICloudBackupPlugin)

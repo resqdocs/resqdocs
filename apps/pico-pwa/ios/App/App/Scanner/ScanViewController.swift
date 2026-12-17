@@ -11,6 +11,10 @@ import ZXingCpp
  * Treffer aus, fokussiert der Controller periodisch auf die Bildmitte nach. Dekodiert wird mit ZXing-C++
  * direkt aus dem CVPixelBuffer (Y-Ebene), auf einer eigenen Queue, höchstens ein Frame gleichzeitig.
  *
+ * Gemerkter Zoom (Option rememberedZoom): Er gilt sofort beim Start, Start-Zoom und verzögerter Start-Zoom
+ * entfallen. Jedes Ergebnis meldet den Zoom beim Schließen und ob der Nutzer selbst gezoomt hat (ScanZoom);
+ * die App merkt sich nur selbst eingestellten Zoom.
+ *
  * Mehrfach-Modus (Optionen multi / multiToggleLabel): Der Bildschirm bleibt nach einem Treffer offen und
  * sammelt Codes, bis Fertig oder Schließen ihn beenden. Mit multiToggleLabel schaltet ein Schalter im
  * Kamerabild zwischen Einzel- und Mehrfach-Scan um. Ohne beide Optionen läuft alles wie beim Einzel-Scan.
@@ -20,7 +24,8 @@ import ZXingCpp
  */
 final class ScanViewController: UIViewController {
 
-    var onFinish: ((ScanOutcome) -> Void)?
+    /// Genau einmal: Ergebnis und Zoom beim Schließen (nil, solange die Kamera nicht eingestellt war).
+    var onFinish: ((ScanOutcome, ScanZoom?) -> Void)?
 
     /// Anteil der Bildbreite für den Zielrahmen (wie Android).
     private static let frameFill: Double = 0.72
@@ -46,6 +51,12 @@ final class ScanViewController: UIViewController {
     private var done = false
     /// Nutzer hat selbst gezoomt (Geste oder Regler) – ein verzögerter Start-Zoom überschreibt das nicht. Nur Main.
     private var userZoomed = false
+    /// videoZoomFactor der Hauptlinse (bei virtuellen Kameras deren Umschaltpunkt, sonst 1): Einheit des gemerkten
+    /// Zooms. Erst mit zoomReady gültig. Nur Main.
+    private var mainLensFactor: CGFloat = 1
+    private var zoomReady = false
+    /// Zuletzt angeforderter videoZoomFactor (setZoom wirkt asynchron auf der sessionQueue). Nur Main.
+    private var requestedZoom: CGFloat?
     private var torchOn = false
 
     // Mehrfach-Modus. Alle Felder werden NUR auf dem Main-Thread geschrieben und gelesen.
@@ -231,18 +242,32 @@ final class ScanViewController: UIViewController {
         let zoom = min(max(CGFloat(wideFactor * relative), cam.minAvailableVideoZoomFactor), cam.maxAvailableVideoZoomFactor)
         // 1-fach = Hauptlinse (bei virtuellen Kameras ist das wideFactor, nicht videoZoomFactor 1).
         let oneX = min(max(CGFloat(wideFactor), cam.minAvailableVideoZoomFactor), cam.maxAvailableVideoZoomFactor)
-        let delayed = relative > 1 && options.startZoomDelayMs > 0 && zoom > oneX
+        // Gemerkter Zoom dieser Scan-Art (Vielfaches der Hauptlinse): in dieselbe Einheit wie gelesen umrechnen (mal
+        // wideFactor), in den Bereich dieses Geräts klemmen und hier setzen, also erst nach dem Start der Session (ein
+        // Formatwechsel beim Start setzt den Zoom sonst zurück). Dann weder Start-Zoom noch verzögerter Start-Zoom.
+        let remembered: CGFloat? = options.rememberedZoom > 0
+            ? min(max(CGFloat(options.rememberedZoom * wideFactor), cam.minAvailableVideoZoomFactor), cam.maxAvailableVideoZoomFactor)
+            : nil
+        let delayed = remembered == nil && relative > 1 && options.startZoomDelayMs > 0 && zoom > oneX
         // Verzögert: erst ohne Zoom, damit ein großer Code ganz ins Bild passt; ohne Treffer und ohne eigenes
         // Zoomen nach der Wartezeit auf den Start-Zoom.
-        cam.videoZoomFactor = delayed ? oneX : zoom
+        cam.videoZoomFactor = remembered ?? (delayed ? oneX : zoom)
 
         let camName = cam.deviceType.rawValue.replacingOccurrences(of: "AVCaptureDeviceType", with: "")
-        let focusText = (minFocus > 0 ? "Nahgrenze ~\(Int(minFocus / 10)) cm" : "Nahgrenze unbekannt")
-            + (delayed
-                ? String(format: " · Start-Zoom %.1f -> %.1f nach %.1f s", Double(oneX), Double(zoom), Double(options.startZoomDelayMs) / 1000)
-                : String(format: " · Start-Zoom %.1f", Double(zoom)))
+        let zoomText: String
+        if let r = remembered {
+            zoomText = String(format: " · Zoom gemerkt %.1f", Double(r) / wideFactor)
+        } else if delayed {
+            zoomText = String(format: " · Start-Zoom %.1f -> %.1f nach %.1f s", Double(oneX), Double(zoom), Double(options.startZoomDelayMs) / 1000)
+        } else {
+            zoomText = String(format: " · Start-Zoom %.1f", Double(zoom))
+        }
+        let focusText = (minFocus > 0 ? "Nahgrenze ~\(Int(minFocus / 10)) cm" : "Nahgrenze unbekannt") + zoomText
         let delay = Double(options.startZoomDelayMs) / 1000
+        let lensFactor = CGFloat(wideFactor)
         DispatchQueue.main.async { [weak self] in
+            self?.mainLensFactor = lensFactor
+            self?.zoomReady = true
             self?.diagCamera = "Kamera \(camName)"
             self?.diagFocus = focusText
             self?.updateDiag()
@@ -290,6 +315,7 @@ final class ScanViewController: UIViewController {
     private func setZoom(_ factor: CGFloat) {
         guard let cam = device else { return }
         let clamped = min(max(factor, cam.minAvailableVideoZoomFactor), cam.maxAvailableVideoZoomFactor)
+        requestedZoom = clamped
         sessionQueue.async {
             guard (try? cam.lockForConfiguration()) != nil else { return }
             cam.videoZoomFactor = clamped
@@ -328,9 +354,16 @@ final class ScanViewController: UIViewController {
             guard let s = self, !s.done else { return }
             s.done = true
             s.refocusTimer?.invalidate()
-            s.onFinish?(outcome)
+            s.onFinish?(outcome, s.zoomReport())
         }
         if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    }
+
+    /// Zoom beim Schließen als Vielfaches der Hauptlinse (gleiche Einheit wie rememberedZoom). Nur Main.
+    private func zoomReport() -> ScanZoom? {
+        guard zoomReady, let cam = device, mainLensFactor > 0 else { return nil }
+        let factor = requestedZoom ?? cam.videoZoomFactor
+        return ScanZoom(zoom: Double(factor / mainLensFactor), userZoomed: userZoomed)
     }
 
     // ---------------------------------------------------------------- Mehrfach-Modus

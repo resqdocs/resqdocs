@@ -4,10 +4,12 @@
  * Regeln (docs/rework/einsatz-display.md):
  *  - Titel IMMER sichtbar (Orientierung) - unabhaengig von showTitle (das wirkt nur im Ausgabetext).
  *  - collapsible -> daisyUI collapse, startet EINGEKLAPPT. Aber NIE collapse-in-collapse (P4):
- *    ist die Sektion bereits in einem Collapse, wird ein klappbares Kind flach (Unter-Kopf) gezeigt.
- *  - Tiefe flach: Ebene 0 = Sektion, Ebene 1 = kleinerer Unter-Kopf + leichte Einrueckung,
- *    Ebene 2+ nicht weiter eindellen (Hierarchie ueber Ueberschrift-Groesse + Weissraum).
- *  - Gruppierung primaer ueber Weissraum, keine flaechigen Kaesten fuer offene Sektionen.
+ *    ist die Sektion bereits in einem Collapse, wird ein klappbares Kind flach (ohne Aufklappen) gezeigt.
+ *  - Ebene 1 und 2: Karte mit Kopfband („C überall“, Maintainer 2026-12-08; Band in style.css, .rd-band). Die Karte
+ *    gruppiert, deshalb keine zusätzliche Einrückung oder Führungslinie.
+ *    Ab Ebene 3 nur das Band (.rd-flach): Zwischenüberschrift über die volle Innenbreite der umgebenden Karte, ohne
+ *    eigenen Rahmen und ohne Einzug, sonst wird es in einer Karte in einer Karte zu eng.
+ *    „nicht erhoben“: hohl ohne Band, so groß wie das Band des erhobenen Abschnitts (ab Ebene 3 eine hohle Zeile).
  */
 import { nodeLabel } from '@resqdocs/protocol-core-ui/nodeLabel'
 import { computed, ref } from 'vue'
@@ -54,14 +56,9 @@ const childInside = computed(() => props.insideCollapse || renderAsCollapse.valu
 // Protokoll-Ueberschrift im EinsatzView ist h2 -> Sektionen ab h3; bei h6 deckeln.
 // (docs/rework/einsatz-nesting.md)
 const headingTag = computed(() => `h${Math.min(props.depth + 3, 6)}`)
-// Sektionskopf bewusst RUHIG (Eyebrow), damit das FELDLABEL (text-sm font-medium) der kraeftigere
-// Block bleibt - sonst ist die Hierarchie invertiert. Ebene 0 = kleiner Abschnittskopf, ab Ebene 1
-// Eyebrow-Label (Versalien/Tracking lesen sich als „Label, nicht Inhalt").
-// (docs/rework/einsatz-hierarchy.md; NN/g visual-hierarchy + GOV.UK headings)
-const headingClass = computed(() => {
-  if (props.depth === 0) return 'text-sm font-semibold text-base-content/80'
-  return 'text-[11px] font-semibold uppercase tracking-wide text-base-content/75'
-})
+// Ebene 2 (depth 1): Karte näher am Rahmen der äußeren Karte und mit 12 px Innenabstand (Platz am Handy).
+// Ab Ebene 3 (depth 2) keine eigene Karte mehr, nur das Kopfband (Maintainer 2026-12-08). Regeln in style.css.
+const flach = computed(() => ({ 'rd-ebene2': props.depth === 1, 'rd-flach': props.depth >= 2 }))
 </script>
 
 <template>
@@ -69,8 +66,9 @@ const headingClass = computed(() => {
        Quellen in docs/sources.md. Als Kasten bleibt er ein Kasten in derselben Größe, nur hohl (ohne Fläche):
        Kästchen, Titel und Status stehen an denselben Stellen wie beim erhobenen Abschnitt, die Liste springt beim
        Umschalten nicht. Abgeschwächt wird nur die Fläche; die Schrift behält ihren vollen Kontrast (der Zustand
-       steht ohnehin als − im Kästchen und als Worte da). Gleiche Klassen wie die Kopfzeile des Kastens unten. -->
-  <div v-if="excluded && renderAsCollapse" class="collapse rounded-lg border border-base-300" data-section-excluded>
+       steht ohnehin als − im Kästchen und als Worte da). Gleiche Klassen wie die Kopfzeile des Kastens unten, nur ohne
+       Kopfband (Maintainer 2026-12-08: hohl und ohne Band bleibt „nicht erhoben“ von erhobenen Abschnitten unterscheidbar). -->
+  <div v-if="excluded && renderAsCollapse" class="collapse rounded-lg border border-base-300" data-section-excluded :class="flach">
     <div class="collapse-title flex min-h-0 cursor-default items-center justify-between gap-2 py-3 pr-10 text-sm font-medium">
       <span class="inline-flex items-center gap-2">
         <ContainerFillToggle :node="node" />
@@ -81,16 +79,19 @@ const headingClass = computed(() => {
       </span>
     </div>
   </div>
-  <!-- nicht erhoben, Abschnitt ohne Kasten: an derselben Stelle wie sein Kopf, wenn er erhoben ist (gleiche Abstände
-       und Einrückung wie die <section> unten). -->
-  <div v-else-if="excluded" class="flex items-center gap-2" :class="[depth >= 1 ? 'mt-5' : '', depth === 1 ? 'border-l border-base-200/70 pl-3' : '']">
-    <ContainerFillToggle :node="node" />
-    <component :is="headingTag" :class="headingClass">{{ label(node) }}</component>
-    <span class="ml-auto shrink-0 text-xs italic text-base-content/75">nicht erhoben</span>
+  <!-- nicht erhoben, Abschnitt ohne Aufklappen: ebenso eine hohle Karte ohne Band, so groß wie das Band der <section>
+       unten; Kästchen, Titel und Hinweis an denselben Stellen. -->
+  <div v-else-if="excluded" class="rounded-lg border border-base-300" data-section-excluded :class="flach">
+    <div class="flex items-center gap-2 py-3 pl-4 pr-10">
+      <ContainerFillToggle :node="node" />
+      <component :is="headingTag" class="text-sm font-medium">{{ label(node) }}</component>
+      <span class="ml-auto shrink-0 text-xs italic text-base-content/75">nicht erhoben</span>
+    </div>
   </div>
 
-  <details v-else-if="renderAsCollapse" class="collapse-arrow collapse rounded-lg border border-base-300 bg-base-100" :open="open" @toggle="open = ($event.target as HTMLDetailsElement).open">
-    <summary class="collapse-title flex min-h-0 items-center justify-between gap-2 py-3 pr-10 text-sm font-medium">
+  <!-- Kopfband (rd-band, style.css): zugeklappt ist der ganze Kasten das Band, aufgeklappt sitzt der Inhalt darunter. -->
+  <details v-else-if="renderAsCollapse" class="collapse-arrow collapse rounded-lg border border-base-300 bg-base-100" :class="flach" :open="open" @toggle="open = ($event.target as HTMLDetailsElement).open">
+    <summary class="rd-band collapse-title flex min-h-0 items-center justify-between gap-2 py-3 pr-10 text-sm font-medium">
       <span class="inline-flex items-center gap-2">
         <ContainerFillToggle v-if="node.excludable" :node="node" />
         {{ label(node) }}
@@ -118,14 +119,13 @@ const headingClass = computed(() => {
     </div>
   </details>
 
-  <!-- Proximity: eng innen (gap-1.5) bindet Felder an ihren Kopf; mehr Luft ZWISCHEN
-       Geschwister-Sektionen (mt-5 ab Ebene 1). Indent-Cap bleibt: border-l/pl-3 NUR Ebene 1
-       (horizontale Geometrie friert ab Ebene 2 ein). -->
-  <section v-else class="flex flex-col gap-1.5" :class="[depth >= 1 ? 'mt-5' : '', depth === 1 ? 'border-l border-base-200/70 pl-3' : '']">
-    <div class="flex items-center gap-2">
+  <!-- Abschnitt ohne Aufklappen: dieselbe Karte wie ein aufgeklappter Abschnitt, Kopf im Band (gleiche Innenabstände,
+       Kästchen, Titel und Abzeichen an denselben Stellen wie in der Kopfzeile oben). -->
+  <section v-else class="flex flex-col gap-1.5 rounded-lg border border-base-300 bg-base-100 px-4 pb-4" :class="flach">
+    <div class="rd-band -mx-4 flex items-center gap-2 py-3 pl-4 pr-10">
       <ContainerFillToggle v-if="node.excludable" :node="node" />
-      <component :is="headingTag" :class="headingClass">{{ label(node) }}</component>
-      <span v-if="openRequired > 0" class="badge badge-warning badge-sm gap-0.5 shrink-0" :title="`${openRequired} Pflichtfeld${openRequired === 1 ? '' : 'er'} noch offen`"><span aria-hidden="true">*</span>{{ openRequired }}<span class="sr-only"> Pflichtfeld(er) noch offen</span></span>
+      <component :is="headingTag" class="text-sm font-medium">{{ label(node) }}</component>
+      <span v-if="openRequired > 0" class="badge badge-warning badge-sm ml-auto gap-0.5 shrink-0" :title="`${openRequired} Pflichtfeld${openRequired === 1 ? '' : 'er'} noch offen`"><span aria-hidden="true">*</span>{{ openRequired }}<span class="sr-only"> Pflichtfeld(er) noch offen</span></span>
     </div>
     <ClozeFill v-if="cloze" :node="node" />
     <template v-if="node.children.length">

@@ -439,3 +439,66 @@ test('parseStoredInfo(): Unerwartetes → null, fehlende Zahlen → 0', () => {
   assert.equal(parseStoredInfo('kein json'), null)
   assert.deepEqual(parseStoredInfo({ present: false }), { present: false, name: '', chars: 0, os: 'win_de', delayMs: 0, savedAt: 0, buttonHeld: false, blocked: false })
 })
+
+test('401 der Bridge wird zur Kopplungs-Meldung (nicht „HTTP 401“), abgelaufen getrennt erkennbar', async () => {
+  const { BridgePairingError } = await import('./picoClient.ts')
+  const required = createPicoClient(createFakeHttpAdapter(() => ({ status: 401, data: { error: 'auth_required', nonce: 'x' } })), 'http://10.10.10.1')
+  await assert.rejects(required.typeText({ text: 'a', os: 'win_de' }), (e: unknown) => e instanceof BridgePairingError && e.kind === 'required' && /koppeln/i.test(e.message))
+  const expired = createPicoClient(createFakeHttpAdapter(() => ({ status: 401, data: { error: 'pairing_expired' } })), 'http://10.10.10.1')
+  await assert.rejects(expired.typeText({ text: 'a', os: 'win_de' }), (e: unknown) => e instanceof BridgePairingError && e.kind === 'expired' && /Protokolltext bleibt/.test(e.message))
+  const bridgeExpired = createPicoClient(createFakeHttpAdapter(() => ({ status: 401, data: { error: 'auth_expired', nonce: 'x' } })), 'http://10.10.10.1')
+  await assert.rejects(bridgeExpired.typeStatus(), (e: unknown) => e instanceof BridgePairingError && e.kind === 'expired')
+})
+
+test('Kopplungen verwalten: Liste nur mit Kennung/Name/Zeit, Entfernen, 403 für Gäste', async () => {
+  const { listBridgePairings, removeBridgePairing } = await import('./pairingAdmin.ts')
+  const http = createFakeHttpAdapter((c) => c.url.endsWith('/pair/list')
+    ? { status: 200, data: { admin: { phoneId: '0badf00d', label: 'ResQDocs ios', createdTs: 1796688000 }, guests: [{ phoneId: '1234abcd', label: 'ResQDocs android', createdTs: 1796690000 }, { phoneId: 'kaputt' }] } }
+    : { status: 200, data: { ok: true } })
+  const list = await listBridgePairings(http, 'http://10.10.10.1/')
+  assert.equal(list.admin?.phoneId, '0badf00d')
+  assert.deepEqual(list.guests.map((g) => g.phoneId), ['1234abcd'])
+  await removeBridgePairing(http, 'http://10.10.10.1', '1234abcd')
+  assert.deepEqual(http.calls.at(-1)?.body, { phoneId: '1234abcd' })
+  const guest = createFakeHttpAdapter(() => ({ status: 403, data: { error: 'admin_only' } }))
+  await assert.rejects(listBridgePairings(guest, 'http://10.10.10.1'), /^Error: Das geht nur an deiner eigenen Bridge\.$/)
+})
+
+/** Kopplungsliste mit einer verwalteten Bridge E661 (forBridge wie bridgePairings.ts). */
+function leaveStore() {
+  const st = {
+    local: { bridgeId: 'E661', phoneId: '0badf00d', temp: false } as { bridgeId: string; phoneId: string; temp: boolean } | null,
+    forBridge: async (id: string) => (st.local && st.local.bridgeId === id ? { pairing: st.local } : null),
+    remove: async () => { st.local = null },
+  }
+  return st
+}
+
+test('Verwaltung abgeben: erst auf der Bridge entfernen, dann im Handy; nur an genau dieser Bridge', async () => {
+  const { leaveAdminBridge: leave } = await import('./pairingAdmin.ts')
+  const store = leaveStore()
+  const leaveOwnBridge = (h: Parameters<typeof leave>[0], b: string, s: typeof store) => leave(h, b, s, 'E661')
+  const other = createFakeHttpAdapter(() => ({ status: 200, data: { bridgeId: 'FREMD' } }))
+  assert.equal(await leaveOwnBridge(other, 'http://10.10.10.1', store), 'unreachable')
+  assert.ok(store.local)
+  const failing = createFakeHttpAdapter((c) => c.url.endsWith('/status') ? { status: 200, data: { bridgeId: 'E661' } } : { status: 500, data: {} })
+  await assert.rejects(leaveOwnBridge(failing, 'http://10.10.10.1', store))
+  assert.ok(store.local) // Bridge hat nicht bestätigt: Handy behält den Schlüssel
+  const ok = createFakeHttpAdapter((c) => c.url.endsWith('/status') ? { status: 200, data: { bridgeId: 'E661' } } : { status: 200, data: { ok: true } })
+  assert.equal(await leaveOwnBridge(ok, 'http://10.10.10.1', store), 'done')
+  assert.deepEqual(ok.calls.at(-1)?.body, { phoneId: '0badf00d' })
+  assert.equal(store.local, null)
+  assert.equal(await leave(ok, 'http://10.10.10.1', leaveStore(), 'ANDERE'), 'none', 'nicht verwaltet: nichts abzugeben')
+})
+
+test('Verwaltung abgeben, Bridge kennt das Handy nicht mehr: Kopplung im Handy wird entfernt („stale“)', async () => {
+  const { leaveAdminBridge } = await import('./pairingAdmin.ts')
+  const { BridgePairingError } = await import('./picoClient.ts')
+  const store = leaveStore()
+  const http = createFakeHttpAdapter((c) => c.url.endsWith('/status') ? { status: 200, data: { bridgeId: 'E661' } } : { status: 401, data: { error: 'auth_failed', reason: 'unknown_phone', nonce: 'x' } })
+  assert.equal(await leaveAdminBridge(http, 'http://10.10.10.1', store, 'E661'), 'stale')
+  assert.equal(store.local, null)
+  // Senden mit veralteter Kopplung: eigene Meldung (neu koppeln), nicht nur „nicht gekoppelt“.
+  const c = createPicoClient(createFakeHttpAdapter(() => ({ status: 401, data: { error: 'auth_failed', reason: 'unknown_phone', nonce: 'x' } })), 'http://10.10.10.1')
+  await assert.rejects(c.typeText({ text: 'a', os: 'win_de' }), (e: unknown) => e instanceof BridgePairingError && e.kind === 'unknown' && /kennt dieses Handy nicht mehr/.test(e.message))
+})

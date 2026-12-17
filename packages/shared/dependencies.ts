@@ -17,7 +17,11 @@
 //    geltenden Standardwerten. Das Feld bleibt auf „Standardwert", nur dessen Text ist ein anderer.
 //
 // Von Hand geht vor: sobald der Anwender ein Element selbst umschaltet oder bearbeitet, steht dort ein
-// Fuellzustand OHNE `auto` bzw. ein eigener Wert - beides fassen die Regeln nicht an.
+// Fuellzustand OHNE `auto` bzw. ein eigener Wert - beides fassen die Regeln nicht an. Ein sichtbarer
+// Abschnitt, in dem schon etwas erfasst ist, bleibt ebenfalls sichtbar (keepsManualInput).
+//
+// Bedingungen mit `custom` treffen auch bei einem eigenen Text („individuell“) im Quellfeld zu. Die Lücken
+// eines Lückentexts mit eigenem Text ruhen (clozeOwn.ts) und loesen wie ein nicht erhobenes Feld nichts aus.
 //
 // Aeltere App-Versionen kennen die Angaben nicht. Fuer das Erscheinen setzt der Editor deshalb
 // zusaetzlich „Startet auf nicht erhoben" (defaultExcluded): dort bleibt das Element aus, bis man es
@@ -25,6 +29,7 @@
 
 import type { Condition, Container, Field, FieldFill, Node } from './model.ts'
 import { defaultFill, fillValue, functionStatus, multiSelected } from './fill.ts'
+import { isRestingGap } from './clozeOwn.ts'
 
 type Values = Record<string, FieldFill>
 
@@ -72,14 +77,48 @@ function isActive(entry: Entry, index: Map<string, Entry>, values: Values): bool
   let cur: Entry | undefined = entry
   while (cur) {
     if (cur.parent !== null && isExcluded(cur.node, values)) return false // die Wurzel ist nie „nicht erhoben"
+    // Lücke eines Lückentexts, der gerade seinen eigenen Text ausgibt: die Antwort ruht und ist nicht dokumentiert.
+    if (cur.parent !== null && isRestingGap(cur.parent, cur.node.id, values)) return false
     cur = cur.parent ? index.get(cur.parent.id) : undefined
   }
   return true
 }
 
+/**
+ * Platzhalter-Option für ältere Apps. Eine verneinte Bedingung und eine, die nur „individuell“ prüft, tragen ihn
+ * in `options`: Ältere Apps (bis 2.5) kennen `notOptions`/`custom` nicht, werten nur `options` aus, und der
+ * Platzhalter ist nie gewählt. So trifft die Bedingung dort nie zu, auch in einer Regel mit weiteren Bedingungen
+ * („alle“), und das Element bleibt aus, bis man es von Hand einschaltet. Ohne ihn übergingen ältere Apps die
+ * Bedingung einzeln und zeigten das Element im ausgeschlossenen Fall (Code-Review 2026-12-08). Neue Apps
+ * übergehen den Platzhalter.
+ */
+export const LEGACY_GUARD_OPTION = '(braucht neuere ResQDocs-App)'
+
+/** Die echten Optionen einer Bedingung (ohne Platzhalter und Leere). */
+export function realOptions(condition: Pick<Condition, 'options'>): string[] {
+  return (Array.isArray(condition.options) ? condition.options : []).filter((o) => typeof o === 'string' && o !== '' && o !== LEGACY_GUARD_OPTION)
+}
+
+/** Bedingung so ablegen, dass ältere Apps sie nie falsch herum auswerten (siehe LEGACY_GUARD_OPTION). */
+export function guardedCondition<C extends Condition>(c: C): C {
+  const negated = Array.isArray(c.notOptions)
+  const real = realOptions(c)
+  // Verneinung mit echten Optionen daneben ist ungültig (validSource verwirft sie): unverändert lassen, nie die
+  // Optionen still entfernen und daraus eine wirksame Verneinung machen (Code-Review 2026-12-08).
+  if (negated) return real.length ? c : { ...c, options: [LEGACY_GUARD_OPTION] }
+  if (!real.length && c.custom === true) return { ...c, options: [LEGACY_GUARD_OPTION] }
+  return { ...c, options: real }
+}
+
 /** Ist die Bedingung vollstaendig und zeigt sie auf ein Auswahlfeld (nicht auf das Element selbst)? */
 function validSource(condition: Condition | undefined, ownId: string, index: Map<string, Entry>): Field | null {
-  if (!condition || typeof condition.fieldId !== 'string' || !Array.isArray(condition.options) || condition.options.length === 0) return null
+  if (!condition || typeof condition.fieldId !== 'string' || !Array.isArray(condition.options)) return null
+  const not = negatedOptions(condition)
+  if (not) {
+    // Verneint: keine echten Optionen daneben (die läsen ältere Apps als „ist“), mindestens eine nicht leere
+    // verneinte Antwort oder „individuell“.
+    if (realOptions(condition).length || (!not.some((o) => o !== '') && condition.custom !== true)) return null
+  } else if (!realOptions(condition).length && condition.custom !== true) return null
   if (condition.fieldId === ownId) return null
   const source = index.get(condition.fieldId)?.node
   if (!source || source.type !== 'field' || !source.options?.some((o) => o !== '')) return null
@@ -91,7 +130,50 @@ function conditionMet(condition: Condition, source: Field, index: Map<string, En
   if (!entry || !isActive(entry, index, values)) return false // ein nicht erhobenes Quellfeld loest nichts aus
   const fill = values[source.id]
   const chosen = source.multiple ? multiSelected(source, fill) : [fillValue(source, fill) ?? '']
-  return condition.options.some((option) => option !== '' && chosen.includes(option))
+  const not = negatedOptions(condition)
+  if (not) {
+    // Nennt die Verneinung nur Antworten, die es im Feld nicht mehr gibt (Option entfernt oder umbenannt, ohne dass
+    // die Regel mitzog), trifft sie nie zu - wie eine Bedingung, die nur entfernte Optionen nennt. Sonst träfe
+    // „ist nicht wach“ nach dem Entfernen von „wach“ bei jeder Antwort zu (Maintainer 2026-12-08).
+    const named = not.filter((o) => o !== '')
+    if (named.length && !named.some((o) => source.options?.includes(o))) return false
+    // „ist nicht“ setzt eine Antwort voraus: Ist im Feld noch nichts gewählt oder geschrieben (Mehrfachauswahl
+    // ohne Vorauswahl, geleertes Feld), löst es nichts aus - wie ein nicht erhobenes Feld (Code-Review 2026-12-08).
+    if (!chosen.some((v) => v.trim() !== '')) return false
+    // keine der Antworten gewaehlt (und mit custom auch kein eigener Text).
+    if (not.some((option) => option !== '' && chosen.includes(option))) return false
+    return !(condition.custom === true && hasOwnText(source, fill, chosen))
+  }
+  if (realOptions(condition).some((option) => chosen.includes(option))) return true
+  return condition.custom === true && hasOwnText(source, fill, chosen)
+}
+
+/** Verneinte Bedingung („ist nicht“)? Dann die Antworten, die NICHT gewaehlt sein duerfen, sonst null. */
+function negatedOptions(condition: Condition): string[] | null {
+  const n = (condition as { notOptions?: unknown }).notOptions
+  return Array.isArray(n) ? n.filter((o): o is string => typeof o === 'string') : null
+}
+
+/** Steht im Auswahlfeld ein eigener Text („individuell“)? Jeder nicht leere Wert, der keine Option ist - auch
+ *  einer, der aus einer Option weitergeschrieben wurde. Bei Mehrfachauswahl genügt ein eigener Eintrag. */
+function hasOwnText(source: Field, fill: FieldFill | undefined, chosen: string[]): boolean {
+  if (fill?.state !== 'custom') return false
+  const options = source.options ?? []
+  return chosen.some((v) => v.trim() !== '' && !options.includes(v))
+}
+
+/** Liegen in einem Abschnitt Eingaben des Anwenders (irgendwo darunter)? Dann blendet ihn keine Regel mehr aus:
+ *  sonst verschwände bereits Dokumentiertes still aus dem Protokoll, nur weil sich eine Antwort weiter oben
+ *  geändert hat (Maintainer 2026-12-05). Für Felder und Funktionen gilt das schon über ihren eigenen Eintrag
+ *  („von Hand geht vor“); ein Abschnitt hat nur seine Kinder. Ausgeschaltet bleibt ausgeschaltet. */
+function keepsManualInput(node: Node, values: Values): boolean {
+  if (node.type !== 'container' || isExcluded(node, values)) return false
+  const inside = (n: Node): boolean => {
+    if (n.type !== 'container') return values[n.id] !== undefined && !isAutoFill(values[n.id])
+    if (values[n.id] !== undefined && !isAutoFill(values[n.id])) return true
+    return n.children.some(inside)
+  }
+  return node.children.some(inside)
 }
 
 /** Die gueltigen Bedingungen der Erscheinen-Regel eines Elements. Leer = Regel wirkungslos. Ungueltige
@@ -147,9 +229,13 @@ export function syncDependencies(root: Container, values: Values): Values {
     for (const { node, conditions } of dependents) {
       const fill = current[node.id]
       if (fill !== undefined && !isAutoFill(fill)) continue // von Hand geht vor
+      if (keepsManualInput(node, next ?? current)) continue // Dokumentiertes bleibt sichtbar
       const shown = visibilityMet(node, conditions, index, next ?? current)
+      // Erhoben, wenn die Bedingung zutrifft - außer mit „Wenn die Bedingung zutrifft: nicht erhoben“ (whenShown):
+      // Dann erscheint das Element (hiddenByDependency), bleibt aber „nicht erhoben“, bis man es antippt.
+      const wanted = shown && node.dependsOn?.whenShown !== 'excluded'
       const startsShown = defaultFill(node).state !== 'excluded'
-      if (shown === startsShown) {
+      if (wanted === startsShown) {
         if (fill !== undefined) {
           next = next ?? { ...current }
           delete next[node.id]
@@ -157,9 +243,9 @@ export function syncDependencies(root: Container, values: Values): Values {
         continue
       }
       const isShownNow = fill !== undefined && !isExcluded(node, { [node.id]: fill })
-      if (fill === undefined || isShownNow !== shown) {
+      if (fill === undefined || isShownNow !== wanted) {
         next = next ?? { ...current }
-        next[node.id] = autoFill(node, shown)
+        next[node.id] = autoFill(node, wanted)
       }
     }
     if (next === null) break
@@ -180,6 +266,7 @@ export function hiddenByDependency(root: Container, values: Values): Set<string>
     if (!conditions.length) continue
     const fill = values[node.id]
     if (fill !== undefined && !isAutoFill(fill)) continue
+    if (keepsManualInput(node, values)) continue
     if (!visibilityMet(node, conditions, index, values)) hidden.add(node.id)
   }
   return hidden
@@ -232,7 +319,7 @@ export function resolveDefaults(root: Container, values: Values): Container {
     const index = pass === 0 ? rooted : indexTree(current)
     const next = new Map<string, string>()
     for (const field of fields) {
-      const value = conditionalDefault(field, index, values) // Regeln stehen am Feld der Vorlage, gelesen wird der aktuelle Stand
+      const value = conditionalDefault(field, index, values) // Regeln stehen am Feld der Protokollvorlage, gelesen wird der aktuelle Stand
       if (value !== undefined) next.set(field.id, value)
     }
     const same = next.size === applied.size && [...next].every(([id, value]) => applied.get(id) === value)
@@ -341,4 +428,42 @@ export function remapDependencyIds<T extends Node>(node: T, renamed: ReadonlyMap
     if (changed) out = { ...out, children }
   }
   return out as T
+}
+
+/**
+ * Alle Bedingungen eines Baums mit dem Platzhalter für ältere Apps versehen (guardedCondition): beim Export, damit
+ * eine ältere App eine verneinte oder „individuell“-Bedingung nie falsch herum auswertet, und beim Import, damit
+ * auch fremd erzeugte Vorlagen (KI-Seite, Hand) so weitergegeben werden. Unveränderte Knoten bleiben dieselben.
+ */
+export function guardTreeConditions<T>(root: T): T {
+  const fix = (list: unknown): unknown => {
+    if (!Array.isArray(list)) return list
+    let changed = false
+    const out = list.map((c) => {
+      if (!c || typeof c !== 'object' || !Array.isArray((c as Condition).options)) return c
+      const g = guardedCondition(c as Condition)
+      const same = g.options.length === (c as Condition).options.length && g.options.every((o, i) => o === (c as Condition).options[i])
+      if (same) return c
+      changed = true
+      return g
+    })
+    return changed ? out : list
+  }
+  const walk = (n: unknown): unknown => {
+    if (!n || typeof n !== 'object') return n
+    let out = n as Record<string, unknown>
+    const dep = out.dependsOn as { conditions?: unknown } | undefined
+    if (dep && typeof dep === 'object') {
+      const conditions = fix(dep.conditions)
+      if (conditions !== dep.conditions) out = { ...out, dependsOn: { ...dep, conditions } }
+    }
+    const rules = fix(out.defaultWhen)
+    if (rules !== out.defaultWhen) out = { ...out, defaultWhen: rules }
+    if (Array.isArray(out.children)) {
+      const children = out.children.map(walk)
+      if (children.some((c, i) => c !== (out.children as unknown[])[i])) out = { ...out, children }
+    }
+    return out
+  }
+  return walk(root) as T
 }

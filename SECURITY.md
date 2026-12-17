@@ -41,8 +41,8 @@ Remote-Verbindungen:
    Gerät mit AES-256-GCM verschlüsselt, der Schlüssel steht nur im URL-Fragment; der
    Server speichert nur Chiffrat + Ablauf (höchstens 7 Tage, „1× lesen" = Löschen beim
    ersten Abruf), keine IP-Adressen, keine Logs.
-5. **Cloud-Sicherung** (Default aus, Einwilligungsdialog): Vorlagen, Bausteine,
-   Textbausteine, PZN-Bibliothek ins eigene Konto des Nutzers - Android Google Drive
+5. **Cloud-Sicherung** (Default aus, Einwilligungsdialog): Protokollvorlagen, Protokollbausteine,
+   Textvorlagen, PZN-Bibliothek ins eigene Konto des Nutzers - Android Google Drive
    (`drive.appdata`, Google-Anmeldung), iOS iCloud Drive. Nie Einsatzeingaben oder
    Einstellungen. Kein eigener Server beteiligt.
 6. **Eigene PZN-Bibliothek von einer Adresse laden**: nur auf Knopfdruck, Adresse gibt der
@@ -52,12 +52,24 @@ Remote-Verbindungen:
    danach gelöscht. Weiterleitungen folgt die App. Download als Datei in den App-Cache,
    `.json` oder `.json.gz`, höchstens 96 MB, danach gelöscht. Gedacht nur für die selbst
    gesammelte Bibliothek; kein voreingestelltes Ziel, kein eigener Server beteiligt.
+7. **Fehler melden** (ab 3.0.0): nur auf „Bericht senden“, nie automatisch. Der Bericht wird im
+   Gerät verschlüsselt (ECDH P-256, AES-256-GCM, öffentlicher Schlüssel in der App), der Dienst
+   (`transfer.resqdocs.app`, `POST /v1/report`) speichert nur den Umschlag; lesen kann ihn nur der
+   Entwickler. Inhalt: Geräteangaben (Modell, System, App-Version), technische Schalter, optional Auswahl
+   und Kommentar, bei eingeschaltetem Fehlerprotokoll dessen technische Ereignisse, dazu Absturzangaben
+   des Systems (Android: Grund des letzten App-Endes, iOS: MetricKit). Bei normal/aus nur Art, Grund,
+   Zeit und Kurzbeschreibung, Aufruflisten und vollständige Systemberichte nur mit dem erweiterten
+   Fehlerprotokoll. Ohne Konto, nicht mit einer Person verknüpft, kein Tracking. Das Fehlerprotokoll ist
+   standardmäßig aus, bleibt bis zum Senden auf dem Gerät und ist von Systemsicherungen ausgenommen.
+   Protokolltexte und Patientendaten sind nicht vorgesehen und werden herausgefiltert (feste
+   Ereignisnamen, kurze Codes, entschärfte Fehlertexte).
 
 Server-Seite: Container-nginx ohne Zugriffslogs; IP-Adressen sieht nur der vorgelagerte
 Reverse Proxy (Logs höchstens 7 Tage). Beschrieben in resqdocs.app/datenschutz.
 
-**Keine Analytics, keine Telemetrie, keine Crash-Reporter, keine SDK-Heimsender, keine
-CDNs/Web-Fonts.** Jede neue Dependency wird vor Aufnahme auf Telemetrie-Verhalten geprüft
+**Keine Analytics, keine Telemetrie, keine automatischen Crash-Reporter, keine SDK-Heimsender, keine
+CDNs/Web-Fonts.** Absturzangaben verlassen das Gerät nur mit einem Bericht, den der Nutzer selbst über
+„Fehler melden“ sendet (Punkt 7); ein Absturz-SDK gibt es nicht. Jede neue Dependency wird vor Aufnahme auf Telemetrie-Verhalten geprüft
 (Konsequenz umgesetzt: Google ML Kit entfernt, Scanner ist reines lokales JS).
 Ein Test (`useMedplanScan.test.ts`, "NETZWERK-POLICY") wacht über die Dependency-Liste.
 

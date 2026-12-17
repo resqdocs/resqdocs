@@ -8,9 +8,10 @@
 #   (Unlicense OR Apache-2.0)=@zxing/text-encoding.
 # Die SPDX-Atome dieser Ausdrücke (unlicense, zlib) sind daher mit aufgenommen.
 #
-# CI-Verhalten: `licensed cache` (ephemer) -> `licensed status`. KEIN Cache-Push
-# nach dev. `status` schlägt fehl bei nicht erlaubter/fehlender/veralteter Lizenz
-# oder neuer (transitiver) Abhängigkeit ohne Eintrag.
+# Die CI prüft mit einem eigenen Skript (scripts/licenses/, Workflows license-check bzw.
+# license-compliance), nicht mit licensed. Diese Datei bleibt für einen lokalen Lauf
+# (`licensed cache && licensed status`) und hält dieselbe Erlaubtliste wie
+# scripts/licenses/lib.mjs (ALLOWED).
 
 sources:
   npm: true
@@ -19,12 +20,13 @@ allowed:
   - mit              # 50+ Pakete (vue, @capacitor/*, @zxing/browser, …)
   - apache-2.0       # @zxing/library, typescript, localforage, browser-fs-access
   - isc              # @capacitor/synapse, inherits, picocolors
+  - mpl-2.0          # @capgo/capacitor-social-login (Google-Anmeldung der Drive-Sicherung)
   - bsd-2-clause     # entities
   - bsd-3-clause     # source-map-js
   - 0bsd             # tslib
   - unlicense        # SPDX-Atom aus "(Unlicense OR Apache-2.0)" (@zxing/text-encoding)
   - zlib             # SPDX-Atom aus "(MIT AND Zlib)" (pako)
-  - gpl-3.0-or-later # eigenes Projekt (@resqdocs/pico-pwa, @resqdocs/landing-page)
+  - gpl-3.0-or-later # eigenes Projekt (@resqdocs/pico-pwa)
   # Projektweit erlaubt, aktuell NICHT im npm-Baum (Firmware/Daten, via REUSE bzw.
   # separates pzn-data-Repo geführt) — für Konsistenz dokumentiert:
   - lgpl-2.1-or-later # Firmware-Drittkomponenten (arduino-pico Core, Keyboard, EEPROM)
@@ -37,11 +39,8 @@ reviewed: {}
 # Keine `ignored`-Einträge: es werden keine intern-/test-only-Pakete ausgeschlossen.
 ignored: {}
 
-# Monorepo: zwei npm-Apps; jede mit eigenem Cache.
+# Geprüft wird die ausgelieferte App (apps/pico-pwa).
 apps:
   - name: pico-pwa
     source_path: apps/pico-pwa
     cache_path: .licenses/pico-pwa
-  - name: landing-page
-    source_path: apps/landing-page
-    cache_path: .licenses/landing-page

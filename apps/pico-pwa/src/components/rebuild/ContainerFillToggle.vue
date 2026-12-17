@@ -19,9 +19,10 @@ function toggle(): void {
 </script>
 
 <template>
+  <!-- Tippfläche 44 × 44 px (unsichtbar 8 px rundum, after:-inset-2), Aussehen unverändert 28 px (Maintainer 2026-12-16). -->
   <button
     type="button"
-    class="grid size-7 shrink-0 place-items-center rounded-md border text-base font-bold leading-none"
+    class="relative grid size-7 shrink-0 place-items-center rounded-md border text-base font-bold leading-none after:absolute after:-inset-2 after:content-['']"
     :class="excluded ? 'border-[var(--rd-control-border)] bg-base-200 text-base-content/75' : 'border-[var(--rd-control-border)] bg-base-100 text-base-content/75'"
     :title="excluded ? 'nicht erhoben' : 'erhoben'"
     :aria-label="`${label}: ${excluded ? 'nicht erhoben' : 'erhoben'} - tippen wechselt`"

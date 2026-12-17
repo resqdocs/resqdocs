@@ -25,7 +25,9 @@ export function countChars(text: string): number {
   return Array.from(text).length
 }
 
-export type ProgressPhase = 'typing' | 'paused' | 'done' | 'cancelled'
+/** lost: Bluetooth-Leitung während des Tippens verloren (Bridge abgezogen oder außer Reichweite). Was angekommen
+ *  ist, weiß nur das Zielgerät; die Anzeige bleibt beim zuletzt gemeldeten Stand stehen statt weiterzulaufen. */
+export type ProgressPhase = 'typing' | 'paused' | 'done' | 'cancelled' | 'lost'
 export type ProgressSource = 'live' | 'estimated'
 
 export interface ProgressSnapshot {
@@ -63,16 +65,17 @@ const FAILS_UNTIL_ESTIMATED = 2
  * Verfolgt EINEN Tipp-Auftrag. Aufrufer: `poll()` regelmaessig (siehe `nextPollInMs`), `snapshot()`
  * fuer die Anzeige (beliebig oft, rechnet zwischen zwei Abfragen fluessig weiter).
  */
-export function createTypingTracker(input: { total: number; delayMs: number }, deps: TrackerDeps) {
+export function createTypingTracker(input: { total: number; delayMs: number; done?: number; jobId?: number }, deps: TrackerDeps) {
   const startedAt = deps.now()
   let total = Math.max(0, Math.floor(input.total))
   let msPerChar = estimateMsPerChar(input.delayMs)
   let phase: ProgressPhase = total === 0 ? 'done' : 'typing'
   let source: ProgressSource = 'estimated'
   let legacyFirmware = false
-  let jobId: number | null = null
+  // Wieder angehängt (reattach): Auftrag und Stand der Bridge sind schon bekannt.
+  let jobId: number | null = input.jobId ?? null
   // Letzter gesicherter Stand: Zeichen und Zeitpunkt. Von hier aus wird fortgeschrieben.
-  let anchorDone = 0
+  let anchorDone = Math.min(total, Math.max(0, Math.floor(input.done ?? 0)))
   let anchorAt = startedAt
   let fails = 0
   let inFlight = false
@@ -130,6 +133,7 @@ export function createTypingTracker(input: { total: number; delayMs: number }, d
     inFlight = true
     try {
       const st = await deps.fetchStatus()
+      if (phase === 'lost') return false // Leitung inzwischen verloren: späte Antwort zählt nicht
       answered = true
       if (st === null) {
         legacyFirmware = true
@@ -156,13 +160,24 @@ export function createTypingTracker(input: { total: number; delayMs: number }, d
   }
 
   function isFinished(): boolean {
-    return phase === 'done' || phase === 'cancelled'
+    return phase === 'done' || phase === 'cancelled' || phase === 'lost'
+  }
+
+  /** Bluetooth-Leitung verloren (nur während des Tippens oder Anhaltens): beim zuletzt gemeldeten Stand stehen
+   *  bleiben, keine Abfragen mehr. Rückgabe: ob es etwas zu verlieren gab. */
+  function markLost(): boolean {
+    if (phase !== 'typing' && phase !== 'paused') return false
+    anchorDone = projectedDone(deps.now())
+    anchorAt = deps.now()
+    phase = 'lost'
+    return true
   }
 
   async function control(action: TypingControl): Promise<boolean> {
     if (isFinished() || source !== 'live' || legacyFirmware) return false
     try {
       const st = await deps.control(action)
+      if (phase === 'lost') return false // Leitung inzwischen verloren: späte Antwort zählt nicht
       if (st === null) {
         // Kein Auftrag mehr auf der Bridge: er ist inzwischen fertig geworden.
         phase = 'done'
@@ -199,10 +214,37 @@ export function createTypingTracker(input: { total: number; delayMs: number }, d
     return source === 'live' || fails < FAILS_UNTIL_ESTIMATED ? POLL_LIVE_MS : POLL_RECONNECT_MS
   }
 
-  return { poll, control, snapshot, nextPollInMs, isFinished }
+  return { poll, control, snapshot, nextPollInMs, isFinished, markLost }
 }
 
 export type TypingTracker = ReturnType<typeof createTypingTracker>
+
+/** Hat die Bridge das Ende des Auftrags selbst gemeldet (fertig oder abgebrochen)? Sonst (Leitung verloren, Ende nur
+ *  geschätzt) kann sie noch tippen, und ein neuer Auftrag würde hinten angehängt (Text doppelt im Zielsystem). */
+export function endedCleanly(s: ProgressSnapshot | null): boolean {
+  return !!s && s.source === 'live' && (s.phase === 'done' || s.phase === 'cancelled')
+}
+
+/** Ergebnis der Nachfrage vor einem neuen Auftrag: senden oder den laufenden Auftrag wieder anzeigen.
+ *  settled: Die Bridge arbeitet sicher an keinem Auftrag mehr (false: keine Antwort, beim nächsten Mal wieder fragen). */
+export type BeforeSend = { kind: 'send'; settled: boolean } | { kind: 'stillTyping'; status: TypingStatus }
+
+/**
+ * Vor einem neuen Auftrag, wenn der vorige nicht sauber fertig gemeldet wurde (unsettled): GET /type/status fragen.
+ * Tippt die Bridge noch oder ist angehalten, nicht senden, sondern den Fortschritt wieder anhängen. Firmware ohne
+ * Fortschritt (null) oder keine Antwort: senden wie bisher (ein Fehler zeigt sich dann beim Senden selbst).
+ */
+export async function checkBeforeSend(unsettled: boolean, fetchStatus: () => Promise<TypingStatus | null>): Promise<BeforeSend> {
+  if (!unsettled) return { kind: 'send', settled: true }
+  let st: TypingStatus | null
+  try {
+    st = await fetchStatus()
+  } catch {
+    return { kind: 'send', settled: false }
+  }
+  if (st && (st.state === 'typing' || st.state === 'paused')) return { kind: 'stillTyping', status: st }
+  return { kind: 'send', settled: true }
+}
 
 /**
  * Soll der Bildschirm anbleiben? Nur solange die Anzeige offen ist UND die Bridge nachweislich gerade

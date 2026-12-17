@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Auswahl für eine ganze Sammlung: je Art (Vorlagen, gespeicherte Abschnitte, Textbausteine) eine ImportPickList,
+ * Auswahl für eine ganze Sammlung: je Art (Vorlagen, Protokollbausteine, Textvorlagen) eine ImportPickList,
  * nur die Arten, die enthalten sind. Gemeinsam für App und Online-Editor. Enthält die Sammlung nur eine Art, sieht
  * sie genau aus wie bisher (keine Zwischenüberschrift).
  */
@@ -26,15 +26,15 @@ const set = (k: keyof CollectionRows, v: CollectionRows[keyof CollectionRows]): 
 <template>
   <div class="min-h-0 space-y-3 overflow-y-auto" data-import-collection>
     <section v-if="content.trees.length" class="space-y-1">
-      <h4 v-if="arten > 1" class="text-xs font-semibold uppercase tracking-wide text-base-content/75">Vorlagen</h4>
+      <h4 v-if="arten > 1" class="text-xs font-semibold uppercase tracking-wide text-base-content/75">Protokollvorlagen</h4>
       <ImportPickList :rows="rows.trees" :items="treeItems(content.trees)" art="vorlage" :existing-titles="existing.trees" :blocked="blocked?.trees" :checkboxes="mehrere" @update:rows="set('trees', $event)" />
     </section>
     <section v-if="content.blocks.length" class="space-y-1">
-      <h4 v-if="arten > 1" class="text-xs font-semibold uppercase tracking-wide text-base-content/75">Gespeicherte Abschnitte</h4>
+      <h4 v-if="arten > 1" class="text-xs font-semibold uppercase tracking-wide text-base-content/75">Protokollbausteine</h4>
       <ImportPickList :rows="rows.blocks" :items="treeItems(content.blocks)" art="abschnitt" :existing-titles="existing.blocks" :blocked="blocked?.blocks" :checkboxes="mehrere" @update:rows="set('blocks', $event)" />
     </section>
     <section v-if="content.snippets.length" class="space-y-1">
-      <h4 v-if="arten > 1" class="text-xs font-semibold uppercase tracking-wide text-base-content/75">Textbausteine</h4>
+      <h4 v-if="arten > 1" class="text-xs font-semibold uppercase tracking-wide text-base-content/75">Textvorlagen</h4>
       <ImportPickList :rows="rows.snippets" :items="snippetItems(content.snippets)" art="textbaustein" :existing-titles="existing.snippets" :checkboxes="mehrere" @update:rows="set('snippets', $event)" />
     </section>
   </div>

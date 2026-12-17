@@ -18,6 +18,11 @@
 // Kategorie = FIXE, admin-gepflegte Auswahl (pznCategories.ts), gegen die Liste
 // validiert (unbekannt → ""); Bemerkung = freier Nutzer-Text.
 import { isPznCategory } from './pznCategories.ts'
+import { isBlutverduennung, isDiabetesMittel, type Blutverduennung, type DiabetesMittel } from '@resqdocs/protocol-core/functions/medZusatz'
+
+/** Zusatz im Medikationsplan: '' = nein. */
+export type PznBlutverduennung = Blutverduennung | ''
+export type PznDiabetes = DiabetesMittel | ''
 
 /** Pro-Eintrag-Daten: alles nutzergepflegt, alles optional außer dem PZN-Schlüssel. */
 export interface PznEntryData {
@@ -31,6 +36,12 @@ export interface PznEntryData {
   category: string
   /** Kurze eigene Bemerkung zur Funktion/zum Hinweis; "" wenn keine. */
   note: string
+  /** Zusatz im Medikationsplan, EIGENES Feld (nicht die Kategorie): zaehlt als Blutverduennung. '' = nein.
+   *  undefined = unbekannt: nur beim Import einer aelteren Datei ohne diese Angabe - dann bleibt die vorhandene
+   *  Markierung stehen (importMerge/bulkPut). Gelesen gilt undefined wie '' (nein). */
+  blutverduennung?: PznBlutverduennung
+  /** Zusatz im Medikationsplan: zaehlt als Diabetes-Mittel. '' = nein, undefined wie bei blutverduennung. */
+  diabetes?: PznDiabetes
 }
 
 /** EINE Bibliothek = Menge eindeutiger PZN mit selbst vergebenen Eintrags-Daten. */
@@ -47,6 +58,8 @@ export interface PznEntry {
   label: string
   category: string
   note: string
+  blutverduennung?: PznBlutverduennung
+  diabetes?: PznDiabetes
 }
 
 export function emptyLibrary(): PznLibrary {
@@ -90,13 +103,35 @@ export function sanitizeCategory(category: unknown): string {
 export function sanitizeNote(note: unknown): string {
   return sanitizeText(note, 240)
 }
+/** Zusatz Blutverdünnung gegen die feste Liste; Unbekanntes → '' (nein). */
+export function sanitizeBlutverduennung(v: unknown): PznBlutverduennung {
+  return isBlutverduennung(v) ? v : ''
+}
+/** Zusatz Diabetes gegen die feste Liste; Unbekanntes → '' (nein). */
+export function sanitizeDiabetes(v: unknown): PznDiabetes {
+  return isDiabetesMittel(v) ? v : ''
+}
+/** Zusatz eines Eintrags: undefined (unbekannt) bleibt undefined, sonst gesäubert. */
+function zusatzOf(e: { blutverduennung?: unknown; diabetes?: unknown }): Pick<PznEntryData, 'blutverduennung' | 'diabetes'> {
+  const out: Pick<PznEntryData, 'blutverduennung' | 'diabetes'> = {}
+  if (e.blutverduennung !== undefined) out.blutverduennung = sanitizeBlutverduennung(e.blutverduennung)
+  if (e.diabetes !== undefined) out.diabetes = sanitizeDiabetes(e.diabetes)
+  return out
+}
+/** Hat der Eintrag einen Zusatz für den Medikationsplan? (Filter „Für den Plan markiert“.) */
+export function isMarked(e: Pick<PznEntryData, 'blutverduennung' | 'diabetes'>): boolean {
+  return !!(e.blutverduennung || e.diabetes)
+}
 
 /**
  * Roh-Wert eines Eintrags in die Objektform bringen. Abwärtskompatibel: ein
  * String ist die alte „nur Bezeichnung"-Form (v1) und wird zu { label, '', '' }.
+ * `zusatzKnown`: Die Datei führt den Zusatz (Format ab EXPORT_VERSION 3). Dann heißt ein fehlendes Feld „nein“;
+ * sonst (ältere Datei) bleibt es undefined = unbekannt, und der Import lässt vorhandene Markierungen stehen.
  */
-function toEntryData(v: unknown): PznEntryData {
-  if (typeof v === 'string') return { wirkstoff: '', staerke: '', label: sanitizeLabel(v), category: '', note: '' }
+function toEntryData(v: unknown, zusatzKnown = false): PznEntryData {
+  const known = zusatzKnown ? { blutverduennung: '' as const, diabetes: '' as const } : {}
+  if (typeof v === 'string') return { wirkstoff: '', staerke: '', label: sanitizeLabel(v), category: '', note: '', ...known }
   if (v && typeof v === 'object') {
     const o = v as Record<string, unknown>
     return {
@@ -105,9 +140,11 @@ function toEntryData(v: unknown): PznEntryData {
       label: sanitizeLabel(o.label),
       category: sanitizeCategory(o.category),
       note: sanitizeNote(o.note),
+      ...known,
+      ...zusatzOf(o),
     }
   }
-  return { wirkstoff: '', staerke: '', label: '', category: '', note: '' }
+  return { wirkstoff: '', staerke: '', label: '', category: '', note: '', ...known }
 }
 
 function withEntry(lib: PznLibrary, pzn: string, data: PznEntryData): PznLibrary {
@@ -138,7 +175,7 @@ export function addPzn(lib: PznLibrary, raw: string, label?: string, staerke?: s
       staerke: existing.staerke !== '' ? existing.staerke : nextStaerke,
     })
   }
-  return withEntry(lib, pzn, { wirkstoff: '', staerke: nextStaerke, label: next, category: '', note: '' })
+  return withEntry(lib, pzn, { wirkstoff: '', staerke: nextStaerke, label: next, category: '', note: '', blutverduennung: '', diabetes: '' })
 }
 
 /**
@@ -160,7 +197,7 @@ export function addOne(lib: PznLibrary, raw: string, label?: string, staerke?: s
 export function upsertEntry(
   lib: PznLibrary,
   raw: string,
-  fields: { wirkstoff?: string; staerke?: string; label?: string; category?: string; note?: string },
+  fields: PznEntryFields,
 ): PznLibrary {
   const pzn = normalizePzn(raw)
   if (!pzn) return lib
@@ -171,7 +208,20 @@ export function upsertEntry(
     label: fields.label !== undefined ? sanitizeLabel(fields.label) : base.label,
     category: fields.category !== undefined ? sanitizeCategory(fields.category) : base.category,
     note: fields.note !== undefined ? sanitizeNote(fields.note) : base.note,
+    blutverduennung: fields.blutverduennung !== undefined ? sanitizeBlutverduennung(fields.blutverduennung) : (base.blutverduennung ?? ''),
+    diabetes: fields.diabetes !== undefined ? sanitizeDiabetes(fields.diabetes) : (base.diabetes ?? ''),
   })
+}
+
+/** Felder, die die Verwaltung gezielt setzt (nicht angegeben = unverändert). */
+export interface PznEntryFields {
+  wirkstoff?: string
+  staerke?: string
+  label?: string
+  category?: string
+  note?: string
+  blutverduennung?: string
+  diabetes?: string
 }
 
 /** Wirkstoff einer vorhandenen PZN setzen/ändern (nur Nutzer-Eingabe). */
@@ -209,6 +259,18 @@ export function setNote(lib: PznLibrary, raw: string, note: string): PznLibrary 
   return withEntry(lib, pzn, { ...lib.entries[pzn], note: sanitizeNote(note) })
 }
 
+/** Zusatz im Medikationsplan einer vorhandenen PZN setzen (nur Nutzer-Eingabe). Nicht angegeben = unverändert. */
+export function setZusatz(lib: PznLibrary, raw: string, z: { blutverduennung?: string; diabetes?: string }): PznLibrary {
+  const pzn = normalizePzn(raw)
+  if (!pzn || !(pzn in lib.entries)) return lib
+  const cur = lib.entries[pzn]
+  return withEntry(lib, pzn, {
+    ...cur,
+    blutverduennung: z.blutverduennung !== undefined ? sanitizeBlutverduennung(z.blutverduennung) : (cur.blutverduennung ?? ''),
+    diabetes: z.diabetes !== undefined ? sanitizeDiabetes(z.diabetes) : (cur.diabetes ?? ''),
+  })
+}
+
 export function removePzn(lib: PznLibrary, raw: string): PznLibrary {
   const pzn = normalizePzn(raw)
   if (!pzn || !(pzn in lib.entries)) return lib
@@ -229,7 +291,7 @@ export function getEntry(lib: PznLibrary, raw: string): PznEntry | null {
   const pzn = normalizePzn(raw)
   if (!pzn || !(pzn in lib.entries)) return null
   const d = lib.entries[pzn]
-  return { pzn, wirkstoff: d.wirkstoff, staerke: d.staerke, label: d.label, category: d.category, note: d.note }
+  return { pzn, wirkstoff: d.wirkstoff, staerke: d.staerke, label: d.label, category: d.category, note: d.note, blutverduennung: d.blutverduennung ?? '', diabetes: d.diabetes ?? '' }
 }
 
 export function hasPzn(lib: PznLibrary, raw: string): boolean {
@@ -266,8 +328,12 @@ export function filterEntries(entries: PznEntry[], query: string): PznEntry[] {
   )
 }
 
-/** Sortierfeld: nach PZN, Wirkstoff, Bezeichnung oder Kategorie/Gruppe. */
-export type PznSortKey = 'pzn' | 'wirkstoff' | 'label' | 'category'
+/** Sortierfeld: nach PZN, Wirkstoff, Bezeichnung, Kategorie/Gruppe oder angezeigtem Namen (Wirkstoff, sonst
+ *  Bezeichnung - so steht der Eintrag in der Liste). */
+export type PznSortKey = 'pzn' | 'wirkstoff' | 'label' | 'category' | 'name'
+
+/** Name, unter dem ein Eintrag in der Liste steht: Wirkstoff, sonst Bezeichnung. */
+export const entryName = (e: Pick<PznEntry, 'wirkstoff' | 'label'>): string => e.wirkstoff.trim() || e.label.trim()
 /** Sortierrichtung. */
 export type SortDirection = 'asc' | 'desc'
 
@@ -297,6 +363,7 @@ export function sortEntries(
 ): PznEntry[] {
   const factor = dir === 'desc' ? -1 : 1
   return [...entries].sort((a, b) => {
+    if (key === 'name') return compareText(entryName(a), entryName(b), byPzn, a, b, factor)
     if (key === 'wirkstoff') return compareText(a.wirkstoff, b.wirkstoff, byPzn, a, b, factor)
     if (key === 'label') return compareText(a.label, b.label, byPzn, a, b, factor)
     if (key === 'category') return compareText(a.category, b.category, byPzn, a, b, factor)
@@ -332,13 +399,23 @@ export function fromEntries(entries: PznEntry[]): PznLibrary {
       label: sanitizeLabel(e.label),
       category: sanitizeCategory(e.category),
       note: sanitizeNote(e.note),
+      ...zusatzOf(e),
     }
   }
   return { version: 2, entries: out }
 }
 
-/** Export-Wert eines Eintrags: kompakt als String, wenn NUR eine Bezeichnung vorliegt. */
-export type ExportedEntry = string | { wirkstoff: string; staerke: string; label: string; category: string; note: string }
+/** Export-Wert eines Eintrags: kompakt als String, wenn NUR eine Bezeichnung vorliegt. Der Zusatz steht nur drin,
+ *  wenn er gesetzt ist (fehlt = nein, weil die Datei Format 3 hat). */
+export type ExportedEntry =
+  | string
+  | { wirkstoff: string; staerke: string; label: string; category: string; note: string; blutverduennung?: Blutverduennung; diabetes?: DiabetesMittel }
+
+/** Dateiformat des Exports. Ab 3 führt die Datei den Zusatz im Medikationsplan: Fehlt er an einem Eintrag, heißt das
+ *  „nein“. Ältere Dateien (1/2) kennen ihn nicht, dort lässt der Import vorhandene Markierungen stehen. Ältere Apps
+ *  prüfen die Nummer nicht und ignorieren die neuen Felder (sie lesen nur `entries`). Bewusst die Nummer statt eines
+ *  weiteren Schlüssels: Die Datei trägt weiter nur version + entries (keine Metadaten, Datensparsamkeit). */
+export const EXPORT_VERSION = 3
 
 /**
  * Export-Wert eines EINZELNEN Eintrags (kompakt als String, wenn nur Bezeichnung;
@@ -348,9 +425,14 @@ export type ExportedEntry = string | { wirkstoff: string; staerke: string; label
 export function exportValue(e: PznEntry): ExportedEntry {
   // WICHTIG: JEDES Sachfeld haelt die Objektform am Leben - sonst verliert der
   // Backup-Roundtrip das Feld (Kompaktform ist NUR fuer "nur Bezeichnung").
-  return e.wirkstoff === '' && e.staerke === '' && e.category === '' && e.note === ''
-    ? e.label
-    : { wirkstoff: e.wirkstoff, staerke: e.staerke, label: e.label, category: e.category, note: e.note }
+  const bv = sanitizeBlutverduennung(e.blutverduennung)
+  const dm = sanitizeDiabetes(e.diabetes)
+  if (e.wirkstoff === '' && e.staerke === '' && e.category === '' && e.note === '' && !bv && !dm) return e.label
+  return {
+    wirkstoff: e.wirkstoff, staerke: e.staerke, label: e.label, category: e.category, note: e.note,
+    ...(bv ? { blutverduennung: bv } : {}),
+    ...(dm ? { diabetes: dm } : {}),
+  }
 }
 
 /**
@@ -358,10 +440,10 @@ export function exportValue(e: PznEntry): ExportedEntry {
  * NUR einer Bezeichnung (kein Wirkstoff/Kategorie/Bemerkung) werden als reiner String
  * exportiert (klein + v1-formgleich), sonst als Objekt. parseImport liest beide Formen.
  */
-export function exportLibrary(lib: PznLibrary): { version: 2; entries: Record<string, ExportedEntry> } {
+export function exportLibrary(lib: PznLibrary): { version: typeof EXPORT_VERSION; entries: Record<string, ExportedEntry> } {
   const entries: Record<string, ExportedEntry> = {}
   for (const e of listSorted(lib)) entries[e.pzn] = exportValue(e)
-  return { version: 2, entries }
+  return { version: EXPORT_VERSION, entries }
 }
 
 /**
@@ -370,8 +452,9 @@ export function exportLibrary(lib: PznLibrary): { version: 2; entries: Record<st
  */
 export function parseImport(raw: unknown): PznLibrary | null {
   if (!raw || typeof raw !== 'object') return null
-  const o = raw as { entries?: unknown }
+  const o = raw as { entries?: unknown; version?: unknown }
   if (!o.entries || typeof o.entries !== 'object') return null
+  const zusatzKnown = typeof o.version === 'number' && o.version >= EXPORT_VERSION
   // EIN Ergebnis-Objekt in einem Durchlauf befüllen (O(n)). NICHT `withEntry` im Loop:
   // dessen `{...map}`-Kopie pro Eintrag wäre O(n²) (~2,17 Mrd. Kopien bei 65k → Minuten-
   // Freeze, synchron im Main-Thread vor dem ersten Import-Fortschritt). Ergebnis identisch:
@@ -380,7 +463,7 @@ export function parseImport(raw: unknown): PznLibrary | null {
   for (const [k, v] of Object.entries(o.entries as Record<string, unknown>)) {
     const pzn = normalizePzn(k)
     if (!pzn) continue
-    entries[pzn] = toEntryData(v)
+    entries[pzn] = toEntryData(v, zusatzKnown)
   }
   return { version: 2, entries }
 }
@@ -412,7 +495,13 @@ export function importMerge(
   const entries: Record<string, PznEntryData> = { ...lib.entries }
   for (const e of listSorted(incoming)) {
     if (mode === 'skip' && e.pzn in entries) continue // Duplikat überspringen
-    entries[e.pzn] = { wirkstoff: e.wirkstoff, staerke: e.staerke, label: e.label, category: e.category, note: e.note }
+    // Zusatz unbekannt (ältere Datei): vorhandene Markierung bleibt, auch bei 'overwrite'.
+    const vorher = entries[e.pzn]
+    entries[e.pzn] = {
+      wirkstoff: e.wirkstoff, staerke: e.staerke, label: e.label, category: e.category, note: e.note,
+      blutverduennung: e.blutverduennung ?? vorher?.blutverduennung ?? '',
+      diabetes: e.diabetes ?? vorher?.diabetes ?? '',
+    }
   }
   return { version: 2, entries }
 }

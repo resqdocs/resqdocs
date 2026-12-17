@@ -16,6 +16,8 @@ export interface BackupDataSource {
   loadSnippets(): Promise<SnippetPayload[]>
   loadPzn(): Promise<PznLibrary | null>
   appInfo(): { version: string; build?: string }
+  /** Datenstand-Zähler (data_rev); null/fehlt = unbekannt, dann wie bisher alles laden. */
+  dataRev?(): Promise<number | null>
 }
 
 /** Persistenz der Snapshots + des Index (Rotation entscheidet über den Index). */
@@ -64,6 +66,23 @@ export async function runBackup(
   // Momentaufnahme schreiben (würde eine später erholbare Bibliothek als leer einfrieren).
   if (src.degradedReason() != null) return { written: false, reason: 'degraded' }
 
+  const rev = (await src.dataRev?.()) ?? null
+  // Datenstand unverändert seit dem neuesten Stand: nichts laden (sonst las jede Sicherung die ganze PZN-Bibliothek).
+  // Die Altersgrenze räumt trotzdem ab, wie beim inhaltsgleichen Fall unten.
+  if (!opts.force && rev != null) {
+    const before = await store.listIndex()
+    const newest = [...before].sort((a, b) => b.createdAt - a.createdAt)[0]
+    if (newest && newest.rev === rev) {
+      const same = planBackup(before, { name: snapshotName(opts.now), createdAt: opts.now, hash: newest.hash, total: newest.total, origin: opts.origin ?? 'auto', counts: newest.counts }, opts.cfg ?? DEFAULT_ROTATION, false)
+      if (same.prune.length > 0) {
+        for (const n of same.prune) await store.deleteSnapshot(n)
+        await store.putIndex(before.filter((m) => same.keep.includes(m.name)))
+        return { written: false, reason: 'unchanged', pruned: same.prune }
+      }
+      return { written: false, reason: 'unchanged' }
+    }
+  }
+
   const [protocols, blocks, snippets, pzn] = await Promise.all([
     src.loadProtocols(),
     src.loadBlocks(),
@@ -93,9 +112,14 @@ export async function runBackup(
   const plan = planBackup(existing, { name, createdAt: opts.now, hash, total, origin, counts: env.counts }, cfg, opts.force ?? false)
   if (!plan.write) {
     // Inhaltsgleich -> nichts schreiben. Eine gesetzte Altersgrenze raeumt trotzdem abgelaufene Staende ab.
+    // Den Datenstand am neuesten Eintrag nachtragen: Sonst lüde jeder weitere Lauf erneut alles, wenn eine Änderung
+    // ohne neuen Inhalt den Zähler erhöht hat (etwa gleiches Speichern).
+    const newest = [...existing].sort((a, b) => b.createdAt - a.createdAt)[0]
+    const stamp = (list: SnapshotMeta[]): SnapshotMeta[] => (rev != null && newest ? list.map((m) => (m.name === newest.name ? { ...m, rev } : m)) : list)
+    if (rev != null && newest && newest.rev !== rev && plan.prune.length === 0) await store.putIndex(stamp(existing))
     if (plan.prune.length > 0) {
       for (const n of plan.prune) await store.deleteSnapshot(n)
-      await store.putIndex(existing.filter((m) => plan.keep.includes(m.name)))
+      await store.putIndex(stamp(existing).filter((m) => plan.keep.includes(m.name)))
       // pruned mitgeben: der Aufrufer muss seine Liste neu laden, obwohl nichts geschrieben wurde.
       return { written: false, reason: 'unchanged', pruned: plan.prune }
     }
@@ -105,7 +129,7 @@ export async function runBackup(
   // Schreiben ZUERST, dann ausgemusterte löschen -> nie ist ein guter Stand weg, bevor der neue da ist.
   await store.writeSnapshot(name, JSON.stringify(env), opts.onProgress)
   for (const n of plan.prune) await store.deleteSnapshot(n)
-  const candidate: SnapshotMeta = { name, createdAt: opts.now, hash, total, origin, counts: env.counts }
+  const candidate: SnapshotMeta = { name, createdAt: opts.now, hash, total, origin, counts: env.counts, ...(rev != null ? { rev } : {}) }
   const newIndex = [candidate, ...existing].filter((m) => plan.keep.includes(m.name))
   await store.putIndex(newIndex)
   return { written: true, name, counts: env.counts, pruned: plan.prune }

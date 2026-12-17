@@ -9,7 +9,10 @@
 // Spiegelt das bewaehrte dev-Muster (composables/temporaryCaseDraft.ts), aber mit dem Rework-Wertformat
 // (Record<id, FieldFill>) und EIGENEM Key - getrennt vom dev-Draft (anderes caseState-Format).
 import type { FieldFill, FunctionRow } from './model.ts'
+import { clozeOwnOf } from './clozeOwn.ts'
 import { FAST4D_UHRZEIT, fast4dEnumFields } from './tools/fast4dDefs.mjs'
+import { perrlaEnumFields } from './tools/perrlaDefs.mjs'
+import { BLUTVERDUENNUNG_OPTIONS, DIABETES_OPTIONS, isDiabetesTyp } from './functions/medZusatz.ts'
 
 /** TTL-Grenzen (Stunden). Default 3 h, einstellbar 1-5 h (Settings: caseDraftTtlHours). */
 export const CASE_DRAFT_TTL_MIN_HOURS = 1
@@ -80,14 +83,18 @@ function sanitizeValues(v: unknown): Record<string, FieldFill> {
     // werden; erscheint NIE in der Ausgabe (Renderer ignoriert prevValue/prevText).
     const prevValue = typeof f.prevValue === 'string' && f.prevValue !== '' ? f.prevValue : undefined
     const prevText = typeof f.prevText === 'string' && f.prevText !== '' ? f.prevText : undefined
+    // Eigener Text eines Lückentext-Abschnitts (aktiv oder ruhend) - ebenfalls Arbeitsstand des Einsatzes.
+    const own = clozeOwnOf(raw as FieldFill)
     if (f?.state === 'excluded') {
       // Multi-Select: ruhend gemerkte Auswahl (prevValues) erhalten (verlustfreies Zurueckholen).
       const pv = Array.isArray(f.prevValues) ? (f.prevValues as unknown[]).filter((v): v is string => typeof v === 'string') : []
       out[k] = pv.length
         ? (prevValue ? { state: 'excluded', prevValue, prevValues: pv } : { state: 'excluded', prevValues: pv })
         : (prevValue ? { state: 'excluded', prevValue } : { state: 'excluded' })
+      if (own) out[k] = { ...out[k], own } as FieldFill
     } else if (f?.state === 'confirmed') {
       out[k] = prevValue ? { state: 'confirmed', prevValue } : { state: 'confirmed' }
+      if (own) out[k] = { ...out[k], own } as FieldFill
     }
     else if (f?.state === 'custom' && typeof f.value === 'string') {
       // Multi-Select: values (diskrete Auswahl) mit erhalten, sonst ginge die Mehrfachauswahl beim Speichern
@@ -101,6 +108,9 @@ function sanitizeValues(v: unknown): Record<string, FieldFill> {
       if (f.status === 'excluded') out[k] = prevText ? { state: 'function', rows: sanitizeRows(f.rows), status: 'excluded', prevText } : { state: 'function', rows: sanitizeRows(f.rows), status: 'excluded' }
       else if (f.status === 'custom') out[k] = { state: 'function', rows: sanitizeRows(f.rows), status: 'custom', text: typeof f.text === 'string' ? f.text : '' }
       else out[k] = prevText ? { state: 'function', rows: sanitizeRows(f.rows), prevText } : { state: 'function', rows: sanitizeRows(f.rows) }
+      // Diabetes-Typ des Medikationsplans (Block „Zusatz“, ab 3.0.0): nur die festen Werte.
+      const typ = (raw as { diabetesTyp?: unknown }).diabetesTyp
+      if (isDiabetesTyp(typ)) out[k] = { ...out[k], diabetesTyp: typ } as FieldFill
     }
   }
   return out
@@ -117,7 +127,8 @@ function sanitizeValues(v: unknown): Record<string, FieldFill> {
  *  nur komplett leere Zeilen entfallen. */
 const STRING_FIELDS = ['name', 'staerke', 'dosierung', 'kommentar', 'pzn', 'ort', 'telefon', 'arztnummer'] as const
 const NUMBER_FIELDS = ['cigarettesPerDay', 'years', 'rr', 'spo2', 'systolic', 'pulse', 'temp', 'bmiWeight', 'bmiHeight'] as const
-const BOOL_FIELDS = ['onOxygen', 'scale2', 'patientenverfuegung', 'vollmacht'] as const
+// Medikationsplan (ab 3.0.0): Zusatz an der Zeile selbst gewählt (blutverduennungGewaehlt, diabetesGewaehlt)
+const BOOL_FIELDS = ['onOxygen', 'scale2', 'patientenverfuegung', 'vollmacht', 'blutverduennungGewaehlt', 'diabetesGewaehlt'] as const
 /** Rollen der Funktion „Kontakte/Ärzte" (ArztRow.rolle). */
 const ARZT_ROLLEN = ['Hausarzt', 'Facharzt', 'Angehöriger', 'Betreuer'] as const
 /** Befund-Felder mit festem Wertebereich (LAMS-Punkte, FAST4D-Befunde/-Seite/-Zeitart, ZOPS-Befunde, Sgarbossa-Kriterien, EGSYS-Antworten): nur exakt
@@ -132,6 +143,8 @@ const ENUM_FIELDS: Record<string, readonly (string | number)[]> = {
   lamsGrip: [0, 1, 2],
   // FAST4D: Befunde, Seiten und Zeitart aus der einen Quelle (tools/fast4dDefs.mjs)
   ...fast4dEnumFields(),
+  // PERRLA: Antworten und Seiten aus der einen Quelle (tools/perrlaDefs.mjs)
+  ...perrlaEnumFields(),
   zopsTime: ZOPS_BEFUND,
   zopsPlace: ZOPS_BEFUND,
   zopsPerson: ZOPS_BEFUND,
@@ -145,6 +158,9 @@ const ENUM_FIELDS: Record<string, readonly (string | number)[]> = {
   egsysSupine: JA_NEIN,
   egsysTriggers: JA_NEIN,
   egsysProdromes: JA_NEIN,
+  // Medikationsplan, Zusatz (ab 3.0.0): Markierung der Zeile aus der PZN-Bibliothek oder im Einsatz gewählt
+  blutverduennung: BLUTVERDUENNUNG_OPTIONS.map((o) => o.value),
+  diabetes: DIABETES_OPTIONS.map((o) => o.value),
 }
 function sanitizeRows(v: unknown): FunctionRow[] {
   if (!Array.isArray(v)) return []

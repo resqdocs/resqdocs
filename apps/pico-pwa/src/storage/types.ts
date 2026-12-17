@@ -7,6 +7,7 @@
 // Einsatzdaten, kein caseState im Storage.
 import type { Protocol, Block } from '@resqdocs/protocol-core/creator/creator.mjs'
 import type { ScannerMode } from '../medplan/scannerMode.ts'
+import type { ScanZoomMap } from '../medplan/scanZoom.ts'
 
 export type Theme = 'system' | 'light' | 'dark'
 
@@ -20,6 +21,11 @@ export interface AppSettings {
   privacyNoticeAccepted: boolean
   /** Basis-URL der lokalen Pico-Bridge (S2-Default 10.10.10.1). Keine Patientendaten/Secrets. */
   picoBaseUrl: string
+  /** Weg zur Bridge: WLAN (HTTP, Standard, wie bisher) oder Bluetooth LE. */
+  bridgeTransport: 'wlan' | 'ble'
+  /** Gewählte Bluetooth-Bridge: Kennung des Betriebssystems (iOS: UUID, Android: Adresse) und Name. Kein Geheimnis. */
+  bleDeviceId: string | null
+  bleDeviceName: string
   /** Design der App. Derzeit gibt es nur „resqdocs“ (Logofarben); das frühere „classic“ wird beim Laden umgestellt.
    *  Feld und Auswahl in den Einstellungen bleiben: Später sollen weitere Designs dazukommen. */
   themeFamily: 'resqdocs'
@@ -38,8 +44,8 @@ export interface AppSettings {
    */
   pznAutoCheck: boolean
   /**
-   * Hinweis auf eine neue App-Version im Store: hoechstens einmal am Tag die kleine
-   * Versionsangabe von resqdocs.app abrufen (appUpdate/appUpdateNotice.ts). Default an
+   * Hinweis auf eine neue App-Version im Store: beim Start und bei jeder Rückkehr in den Vordergrund die kleine
+   * Versionsangabe von resqdocs.app abrufen (appUpdate/appUpdateNotice.ts, Datenschutzerklärung 7.5). Default an
    * (Maintainer-Entscheid 2026-10-10), in den App-Einstellungen abschaltbar.
    */
   appUpdateCheck: boolean
@@ -52,6 +58,12 @@ export interface AppSettings {
   scannerMode: ScannerMode
   /** Technische Angaben (Kamera, Aufloesung, Zoom, Versuche) im nativen Scanner einblenden. Default aus. */
   scannerDiagnostics: boolean
+  /**
+   * Zuletzt selbst eingestellter Zoom des nativen Scanners je Scan-Art (Packung, Medikationsplan, QR-Code), als
+   * Vielfaches der Hauptlinse. Beim nächsten Öffnen setzt der Scanner ihn sofort statt des Start-Zooms
+   * (medplan/scanZoom.ts). Leer = Start-Zoom wie bisher.
+   */
+  scannerZoom: ScanZoomMap
   /**
    * TTL des temporaeren Einsatzentwurfs in STUNDEN. Sliding-Idle: ein
    * laufender Entwurf wird nach so vielen Stunden Inaktivitaet automatisch
@@ -74,6 +86,15 @@ export interface AppSettings {
    * Maintainer 2026-11-30) oder oben unter dem Kopf. components/rebuild/OptionSearchList.vue.
    */
   optionSearchPosition: 'bottom' | 'top'
+  /**
+   * Fehlerprotokoll für „Fehler melden“ (diagnostics/): Standard AUS (Maintainer 2026-12-11). Erst eingeschaltet
+   * zeichnet die App technische Ereignisse auf, nur lokal, bis der Nutzer einen Bericht sendet.
+   */
+  diagLog: boolean
+  /** Zweite Stufe „Erweitertes Fehlerprotokoll“ (mehr technische Ereignisse); wirkt nur, wenn diagLog an ist. */
+  diagLogExtended: boolean
+  /** Aufbewahrung des Fehlerprotokolls in Tagen: 1, 3, 7 (Standard) oder 30. Älteres wird laufend gelöscht. */
+  diagRetentionDays: number
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -83,6 +104,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultProtocolId: null,
   privacyNoticeAccepted: false,
   picoBaseUrl: 'http://10.10.10.1',
+  bridgeTransport: 'wlan',
+  bleDeviceId: null,
+  bleDeviceName: '',
   // Default-Design: ResQDocs-Logofarben; Erscheinung folgt dem System (theme: 'system').
   themeFamily: 'resqdocs',
   dismissedHints: [],
@@ -93,10 +117,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   appUpdateCheck: true,
   scannerMode: 'webview_standard',
   scannerDiagnostics: false,
+  scannerZoom: {},
   caseDraftTtlHours: 3,
   typingDelayMs: 45,
   hapticsLevel: 2,
   optionSearchPosition: 'bottom',
+  diagLog: false,
+  diagLogExtended: false,
+  diagRetentionDays: 7,
 }
 
 /** Neutraler, wiederverwendbarer Block (z. B. „Mitfahrtverweigerung"). KEINE Patientendaten. */
@@ -108,7 +136,7 @@ export interface LibraryBlock {
   updatedAt: string
 }
 
-/** Neutraler Textbaustein. KEINE Patientendaten. */
+/** Neutrale Textvorlage. KEINE Patientendaten. */
 export interface LibrarySnippet {
   id: string
   title: string

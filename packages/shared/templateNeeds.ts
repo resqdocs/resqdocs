@@ -20,6 +20,10 @@ export interface FieldGate {
   note_de: string
   note_en: string
   minVersion: string
+  /** Gilt nur, wenn der Knoten diese Eigenschaft NICHT nutzt. So bekommt eine Eigenschaft für einen Teilfall eine
+   *  eigene Mindestversion: `defaultEmpty` gibt es bei Mehrfachauswahl ab 1.6.0, bei Einzelauswahl (ohne `multiple`)
+   *  erst ab 3.0.0. */
+  unless?: string
 }
 export interface FunctionGate {
   kind: FunctionKind
@@ -73,9 +77,27 @@ export function isUsed(value: unknown): boolean {
   return true
 }
 
+/** Alle Werte einer Eigenschaft in Listen („dependsOn.conditions[].notOptions“: je Bedingung der Wert). */
+export function propValues(node: unknown, prop: string): unknown[] {
+  let vs: unknown[] = [node]
+  for (const part of prop.split('.')) {
+    const list = part.endsWith('[]')
+    const key = list ? part.slice(0, -2) : part
+    vs = vs.flatMap((v) => {
+      if (v == null || typeof v !== 'object') return []
+      const next = (v as Record<string, unknown>)[key]
+      return list ? (Array.isArray(next) ? next : []) : [next]
+    })
+  }
+  return vs
+}
+
 /** Nutzt der Knoten die gegatete Eigenschaft? */
 export function usesGate(n: Node, gate: FieldGate): boolean {
   if (!gateTargets(gate).includes(n.type)) return false
+  if (gate.unless && isUsed(propValue(n, gate.unless))) return false
+  // Eigenschaft in einer Liste (Bedingungen): genutzt, sobald ein Eintrag sie nutzt.
+  if (gate.prop.includes('[]')) return propValues(n, gate.prop).some(isUsed)
   const value = propValue(n, gate.prop)
   return EMPTY_STRING_MEANINGFUL.has(gate.prop) ? typeof value === 'string' : isUsed(value)
 }
@@ -156,7 +178,7 @@ export function mergeNeeds(all: readonly (Needs | null | undefined)[]): Needs | 
  */
 export const KNOWN_PROPS: Record<NodeType, readonly string[]> = {
   container: ['blankLineBefore', 'children', 'cloze', 'collapsible', 'defaultExcluded', 'dependsOn', 'emptyText', 'excludable', 'heading', 'id', 'inline', 'noSeparatorBefore', 'separator', 'showTitle', 'title', 'titleInline', 'type'],
-  field: ['allowCustom', 'blankLineBefore', 'customMultiline', 'customStartEmpty', 'default', 'defaultEmpty', 'defaultExcluded', 'defaultWhen', 'dependsOn', 'exclusiveOptions', 'heading', 'id', 'inline', 'multiSeparator', 'multiline', 'multiple', 'noSeparatorBefore', 'options', 'required', 'showTitle', 'title', 'titleInline', 'type'],
+  field: ['allowCustom', 'blankLineBefore', 'customMultiline', 'customStartEmpty', 'default', 'defaultEmpty', 'defaultExcluded', 'defaultWhen', 'dependsOn', 'exclusiveOptions', 'heading', 'id', 'inline', 'multiSeparator', 'multiline', 'multiple', 'noSeparatorBefore', 'options', 'pinnedOptions', 'required', 'selectionOrder', 'showTitle', 'title', 'titleInline', 'type'],
   function: ['blankLineBefore', 'config', 'default', 'defaultExcluded', 'dependsOn', 'functionKind', 'heading', 'id', 'inline', 'noSeparatorBefore', 'required', 'showTitle', 'title', 'titleInline', 'type'],
 }
 
@@ -195,13 +217,13 @@ export function importNotice(input: { appVersion: string; needs?: Needs | null; 
   const parts: string[] = []
   if (missing.length) {
     parts.push(
-      `${mehrere ? 'Diese Vorlagen nutzen' : 'Diese Vorlage nutzt'} Funktionen, die es erst in einer neueren App-Version gibt: ` +
+      `${mehrere ? 'Diese Protokollvorlagen nutzen' : 'Diese Protokollvorlage nutzt'} Funktionen, die es erst in einer neueren App-Version gibt: ` +
         `${aufzaehlung(missing.map((f) => `${f.name} (ab ${f.since})`))}. Du hast Version ${appVersion}.`,
     )
   }
   const fremd = [...kinds.map((k) => `Funktion „${k}“`), ...props.map((p) => `„${p}“`)]
   if (fremd.length) parts.push(`${missing.length ? 'Außerdem unbekannt' : 'Diese App-Version kennt nicht'}: ${aufzaehlung(fremd)}.`)
   if (!parts.length) return null
-  parts.push(`Du kannst ${mehrere ? 'die Vorlagen' : 'die Vorlage'} trotzdem übernehmen. Diese Teile fehlen dann oder verhalten sich anders, bis die App aktualisiert ist.`)
+  parts.push(`Du kannst ${mehrere ? 'die Protokollvorlagen' : 'die Protokollvorlage'} trotzdem übernehmen. Diese Teile fehlen dann oder verhalten sich anders, bis die App aktualisiert ist.`)
   return parts.join(' ')
 }

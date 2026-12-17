@@ -1,74 +1,47 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useFirmwareNotice } from '@/pico/useFirmwareNotice'
 import { useFirmwareUpdate } from '@/pico/useFirmwareUpdate'
+import { firmwareState } from '@/pico/bridgeSetup'
+import { openBridgeSetup } from '@/composables/useBridgeSetup'
+import { BRIDGE_SETUP_TEXT } from '@resqdocs/protocol-core-ui/terms'
 
 /**
  * Globaler Update-Hinweis: erscheint unter dem Header auf allen Tabs,
- * sobald ein Bridge-Kontakt eine veraltete Firmware gemeldet hat. "Jetzt
- * aktualisieren" fuehrt das OTA-Update direkt hier aus (gleicher Flow wie in
- * den Einstellungen, useFirmwareUpdate); "Spaeter" blendet den Hinweis fuer
- * die laufende Sitzung aus. KEINE HTTP-Logik hier (nur Composables).
+ * sobald ein Bridge-Kontakt eine veraltete Firmware gemeldet hat. "Spaeter"
+ * blendet den Hinweis fuer die laufende Sitzung aus. KEINE HTTP-Logik hier (nur Composables).
+ * Build 43 (Prototyp „Bridge-Einrichtung 3.0“): „Jetzt aktualisieren“ öffnet den Ablauf „Bridge einrichten“ beim
+ * Schritt Firmware und startet das Update dort (gleicher Ablauf useFirmwareUpdate, mit Fortschritt und Wiederverbinden
+ * nach dem Neustart); danach geht es mit dem Koppeln weiter. Bei Firmware vor 0.6.0 sagt der Hinweis, wofür das Update
+ * nötig ist. Künftige Updates (Bridge schon ab 0.6.0): nur das Fenster „Firmware“ mit gleich startendem Update, über
+ * WLAN und Bluetooth gleich. Während eines Updates ist der Hinweis ausgeblendet (der Fortschritt steht im Fenster).
  */
 const notice = useFirmwareNotice()
 const fw = useFirmwareUpdate()
+const forPairing = computed(() => firmwareState(notice.bridgeVersion.value) === 'old')
+const shown = computed(() => notice.visible.value && !fw.running.value)
 
-const resultMsg = ref<string | null>(null)
-const done = ref(false)
-
-const phaseText = computed(() => {
-  switch (fw.phase.value) {
-    case 'uploading': return `Übertrage Firmware ... ${Math.round(fw.progress.value * 100)} %`
-    case 'verifying': return 'Bridge verifiziert Signatur ...'
-    case 'rebooting': return 'Bridge startet neu - bitte warten ...'
-    default: return null
-  }
-})
-
-async function onUpdate(): Promise<void> {
-  resultMsg.value = null
-  const r = await fw.start()
-  if (r.ok) {
-    done.value = true
-    resultMsg.value = `Update erfolgreich - Bridge läuft jetzt mit ${fw.manifest?.version}.`
-    // Hinweis-Zustand aktualisieren: Bridge meldet jetzt die gebündelte Version.
-    if (fw.manifest) notice.reportStatus({
-      name: '', apiVersion: '', ready: true, defaultOs: '',
-      fwVersion: fw.manifest.version, otaSupported: true,
-    })
-  } else {
-    resultMsg.value = `Update fehlgeschlagen: ${r.error ?? ''} Die Bridge behält bei Verifikationsfehlern die alte Firmware.`
-  }
+function onUpdate(): void {
+  openBridgeSetup(forPairing.value ? { at: 'firmware', autoStart: true } : { firmwareOnly: true, autoStart: true })
 }
 </script>
 
 <template>
-  <div v-if="notice.visible.value || done" class="mx-auto w-full max-w-xl px-4 pt-4 md:max-w-3xl md:px-6 xl:max-w-5xl">
-    <div class="alert items-start text-sm" :class="done ? 'alert-success' : 'alert-info'" role="status">
+  <div v-if="shown" class="mx-auto w-full max-w-xl px-4 pt-4 md:max-w-3xl md:px-6 xl:max-w-5xl">
+    <div class="alert alert-info items-start text-sm" role="status">
       <div class="flex w-full flex-col gap-2">
-        <template v-if="!done">
-          <span>
-            <strong>Firmware-Update für die Bridge verfügbar:</strong>
-            {{ notice.bridgeVersion.value }} → {{ notice.manifest?.version }}.
-          </span>
+        <span>
+          <strong>Firmware-Update für die Bridge verfügbar:</strong>
+          {{ notice.bridgeVersion.value }} → {{ notice.manifest?.version }}.
+          <template v-if="forPairing">{{ BRIDGE_SETUP_TEXT.bannerWhy }}</template>
+        </span>
 
-          <template v-if="fw.running.value">
-            <progress class="progress progress-primary w-full" :value="fw.progress.value" max="1" />
-            <span class="text-xs">{{ phaseText }} Strom-/USB-Verbindung der Bridge nicht trennen.</span>
-          </template>
-
-          <div v-else class="flex flex-wrap items-center gap-2">
-            <button class="btn btn-primary btn-xs" type="button" @click="onUpdate">Jetzt aktualisieren</button>
-            <!-- Schrift/Rahmen in der Textfarbe des Hinweises: btn-ghost allein nimmt die dunkle Seitenschrift
-                 und ist auf dem farbigen Hintergrund kaum lesbar. -->
-            <button class="btn btn-ghost btn-xs border border-info-content/50 text-info-content" type="button" @click="notice.dismiss()">Später</button>
-            <span class="text-xs opacity-70">Dauert ~1 Minute; die Bridge startet dabei neu.</span>
-          </div>
-        </template>
-
-        <span v-if="resultMsg" :class="fw.phase.value === 'error' ? 'text-error' : ''">{{ resultMsg }}</span>
-        <div v-if="done" class="flex justify-end">
-          <button class="btn btn-ghost btn-xs border border-success-content/50 text-success-content" type="button" @click="done = false">OK</button>
+        <div class="flex flex-wrap items-center gap-2">
+          <button class="btn btn-primary btn-xs" type="button" data-firmware-banner-update @click="onUpdate">Jetzt aktualisieren</button>
+          <!-- Schrift/Rahmen in der Textfarbe des Hinweises: btn-ghost allein nimmt die dunkle Seitenschrift
+               und ist auf dem farbigen Hintergrund kaum lesbar. -->
+          <button class="btn btn-ghost btn-xs border border-info-content/50 text-info-content" type="button" @click="notice.dismiss()">Später</button>
+          <span class="text-xs opacity-70">Dauert ~1 Minute; die Bridge startet dabei neu.</span>
         </div>
       </div>
     </div>

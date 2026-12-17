@@ -16,7 +16,7 @@ import { INFO } from '../terms.ts'
 import type { Container } from '@resqdocs/protocol-core/model'
 
 // Snippet-Auswahl wird vom Host injiziert (App: SnippetPicker über die Bausteine-Sammlung); ohne sie
-// entfällt „Textbaustein einfügen" (der Online-Editor kann später eine eigene Quelle bereitstellen).
+// entfällt „Textvorlage einfügen" (der Online-Editor kann später eine eigene Quelle bereitstellen).
 const SnippetPicker = inject(snippetPickerKey, null)
 
 // Versions-Gating der Funktionen: der Online-Editor stellt die für die gewählte App-Version anbietbaren
@@ -142,8 +142,9 @@ function openSnippetPicker(): void {
   snippetPickerOpen.value = true
 }
 // Snippet als Feld-Vorgabe an diesen Container haengen (default=Text, ohne Titel; editier-/ausschliessbar).
-function onInsertSnippet(text: string): void {
-  tree.insertSnippet(props.node.id, text)
+// Mit Lücken wird daraus ein Lückentext-Abschnitt mit dem Titel der Textvorlage (die Meldung zeigt der Host).
+function onInsertSnippet(text: string, title = ''): void {
+  tree.insertSnippet(props.node.id, text, title)
   snippetPickerOpen.value = false
 }
 function openBlockPicker(): void {
@@ -220,8 +221,8 @@ function menuDelete(): void {
               <button type="button" class="btn btn-ghost btn-xs justify-start" @click="add('field')">Feld</button>
               <button type="button" class="btn btn-ghost btn-xs justify-start" data-add-cloze @click="addCloze">Lückentext</button>
               <button v-if="anyFunctionAllowed" type="button" class="btn btn-ghost btn-xs justify-between" @click="showAddView('functions')">Funktion<span class="text-base-content/75" aria-hidden="true">›</span></button>
-              <button v-if="SnippetPicker" type="button" class="btn btn-ghost btn-xs justify-start" @click="openSnippetPicker">Textbaustein</button>
-              <button type="button" class="btn btn-ghost btn-xs justify-start" @click="openBlockPicker">Gespeicherter Abschnitt</button>
+              <button v-if="SnippetPicker" type="button" class="btn btn-ghost btn-xs justify-start" @click="openSnippetPicker">Textvorlage</button>
+              <button type="button" class="btn btn-ghost btn-xs justify-start" @click="openBlockPicker">Protokollbaustein</button>
             </template>
             <!-- Funktions-Auswahl: kurze Abfrage, welche Funktion eingefügt werden soll -->
             <template v-else>
@@ -240,7 +241,7 @@ function menuDelete(): void {
 
       <!-- Ein Mehr-Knopf statt dreier Symbol-Knöpfe (Maintainer 2026-11-25, Quellen in docs/sources.md): Der Titel
            bekommt 88 px mehr Platz, die Aktionen stehen als Wörter im Blatt, Löschen liegt nicht mehr neben
-           Duplizieren. Dasselbe Zeichen und dieselbe Größe wie am Menü je Vorlage; 44-px-Tippfläche. -->
+           Duplizieren. Dasselbe Zeichen und dieselbe Größe wie am Menü je Protokollvorlage; 44-px-Tippfläche. -->
       <button
         v-if="depth > 0"
         ref="menuButton"
@@ -258,8 +259,8 @@ function menuDelete(): void {
     </div>
 
     <MoveToPicker v-if="pickerOpen" :node-id="node.id" :node-label="label(node)" @close="pickerOpen = false" />
-    <component :is="SnippetPicker" v-if="SnippetPicker && snippetPickerOpen" title="Textbaustein als Feld einfügen" @select="onInsertSnippet" @close="snippetPickerOpen = false" />
-    <BlockPicker v-if="blockPickerOpen" title="Gespeicherten Abschnitt einfügen" @select="onInsertBlock" @close="blockPickerOpen = false" />
+    <component :is="SnippetPicker" v-if="SnippetPicker && snippetPickerOpen" title="Textvorlage als Feld einfügen" @select="onInsertSnippet" @close="snippetPickerOpen = false" />
+    <BlockPicker v-if="blockPickerOpen" title="Protokollbaustein einfügen" @select="onInsertBlock" @close="blockPickerOpen = false" />
 
     <!-- Blatt von unten mit den Aktionen der Zeile (wie das Menü je Vorlage). Löschen steht zuletzt und in Rot. -->
     <Teleport to="body">

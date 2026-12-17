@@ -5,19 +5,23 @@
 import { computed, inject, ref, watch } from 'vue'
 import type { Condition, ConditionalDefault, Container, Field, Node, Heading, FunctionConfig } from '@resqdocs/protocol-core/model'
 import { DEFAULT_HEADING, DEFAULT_SEPARATOR } from '@resqdocs/protocol-core/model'
-import { showTitlePatch, titleOnOwnLine } from '../titleFormat.ts'
+import { inlineSwitchShown, showTitlePatch, titleOnOwnLine } from '../titleFormat.ts'
 import TabRef from './TabRef.vue'
 import { FUNCTION_REGISTRY, FUNCTION_ROW_INLINE_SEPARATOR, LEGACY_ROW_INLINE_SEPARATOR } from '@resqdocs/protocol-core/functions/registry'
+import { ZUSATZ_LABEL_STANDARD, zusatzEnabled } from '@resqdocs/protocol-core/functions/medZusatz'
+import { removeEmojiFrom } from '../emojiFreeInput.ts'
 import { findNode, findPath, suggestFreeId } from '@resqdocs/protocol-core/creator'
+import { collapsingAncestor } from '../nestedCollapse.ts'
+import { nodeLabel } from '../nodeLabel.ts'
 import { sanitizeId } from '@resqdocs/protocol-core/ids'
 import { applyOptionEdit, planOptionEdit, type OptionDraft } from '@resqdocs/protocol-core/optionDraft'
-import { joinFieldValues, multiSeparatorOf } from '@resqdocs/protocol-core/fill'
-import { dependencyCandidates } from '@resqdocs/protocol-core/dependencies'
+import { joinFieldValues, multiSeparatorOf, pinnedOptionsOf } from '@resqdocs/protocol-core/fill'
+import { dependencyCandidates, realOptions } from '@resqdocs/protocol-core/dependencies'
 import { useTreeEditor } from '../treeEditor.ts'
 import OptionsDialog from './OptionsDialog.vue'
 import InfoTip from './InfoTip.vue'
 import ConditionEditor from './ConditionEditor.vue'
-import { INFO } from '../terms.ts'
+import { INFO, NESTED_COLLAPSE_TEXT } from '../terms.ts'
 import { defaultYields, withDefaultYield } from '../defaultYield.ts'
 import { allowedFunctionKindsKey } from '../injection.ts'
 import { optionsEditRequest } from '../optionsEditRequest.ts'
@@ -31,6 +35,8 @@ const isOnlineEditor = inject(allowedFunctionKindsKey, null) !== null
 const node = computed<Node | null>(() => (tree.selectedId.value ? findNode(props.root, tree.selectedId.value) : null))
 const heading = computed<Heading>(() => ({ ...DEFAULT_HEADING, ...(node.value?.heading ?? {}) }))
 const isRoot = computed(() => !!node.value && node.value.id === props.root.id)
+/** Liegt der Abschnitt in einem einklappbaren Abschnitt, wirkt „einklappbar“ hier nicht (keine Klappbox in einer Klappbox). */
+const collapseOuter = computed(() => (node.value && !isRoot.value ? collapsingAncestor(props.root, node.value.id) : null))
 // Grundvoraussetzung fuer ALLE Titel-Format-Optionen: ein nicht-leerer Titel. Ohne Titel gibt es keine
 // Ueberschrift zu gestalten -> die Optionen werden AUSGEBLENDET (v-if), NICHT geleert. Die gesetzten Werte
 // bleiben im Modell und sind wieder editierbar, sobald ein Titel da ist. Nur-Whitespace zaehlt als leer.
@@ -118,13 +124,19 @@ const depSummary = computed<string>(() => {
   if (first) {
     const source = conditionSource(first)
     const more = depConditions.value.length > 1 ? ` +${depConditions.value.length - 1}` : ''
-    parts.push(source ? `${fieldLabel(source)}: ${first.options.join(', ') || 'noch keine Option'}${more}` : 'Feld fehlt')
+    const not = Array.isArray(first.notOptions)
+    const chosen = [...(not ? first.notOptions ?? [] : realOptions(first)), ...(first.custom === true ? ['„individuell“'] : [])]
+    parts.push(source ? `${fieldLabel(source)}: ${chosen.length ? (not ? 'nicht ' : '') + chosen.join(', ') : 'noch keine Option'}${more}` : 'Feld fehlt')
   }
   if (defaultRules.value.length) parts.push(defaultRules.value.length === 1 ? '1 Standardwert-Regel' : `${defaultRules.value.length} Standardwert-Regeln`)
   return parts.length ? parts.join(' · ') : 'keine'
 })
 /** Pflichtfeld und Erscheinen-Regel schliessen sich aus (wie Pflichtfeld und „Startet auf nicht erhoben"). */
 const depBlockedByRequired = computed(() => !!node.value && node.value.type !== 'container' && node.value.required === true)
+const WHEN_SHOWN_CHOICES = [
+  { key: 'confirmed', label: 'erhoben (Standardwert)' },
+  { key: 'excluded', label: '„nicht erhoben“, erst bei Bedarf antippen' },
+] as const
 function setDependency(on: boolean): void {
   const n = node.value
   if (!n) return
@@ -133,12 +145,14 @@ function setDependency(on: boolean): void {
   if (!first) return
   set({ dependsOn: { conditions: [{ fieldId: first.id, options: [] }] }, defaultExcluded: true, ...(n.type === 'container' ? { excludable: true } : {}) })
 }
+/** „Wenn die Bedingung zutrifft: nicht erhoben“ bleibt bei jeder Änderung der Bedingungen erhalten. */
+const whenShownOf = (dep: { whenShown?: 'excluded' } | undefined): { whenShown?: 'excluded' } => (dep?.whenShown === 'excluded' ? { whenShown: 'excluded' } : {})
 function setConditions(conditions: Condition[]): void {
   const dep = node.value?.dependsOn
   if (!dep) return
   if (!conditions.length) return set({ dependsOn: undefined })
   // „Eine genügt" ergibt nur mit mehreren Bedingungen Sinn.
-  set({ dependsOn: dep.match === 'any' && conditions.length > 1 ? { conditions, match: 'any' } : { conditions } })
+  set({ dependsOn: dep.match === 'any' && conditions.length > 1 ? { conditions, match: 'any', ...whenShownOf(dep) } : { conditions, ...whenShownOf(dep) } })
 }
 function updateCondition(i: number, condition: Condition): void {
   setConditions(depConditions.value.map((c, k) => (k === i ? condition : c)))
@@ -151,7 +165,15 @@ function removeCondition(i: number): void {
   setConditions(depConditions.value.filter((_, k) => k !== i))
 }
 function setMatchAny(on: boolean): void {
-  set({ dependsOn: on ? { conditions: depConditions.value, match: 'any' } : { conditions: depConditions.value } })
+  const extra = whenShownOf(node.value?.dependsOn)
+  set({ dependsOn: on ? { conditions: depConditions.value, match: 'any', ...extra } : { conditions: depConditions.value, ...extra } })
+}
+/** „Wenn die Bedingung zutrifft“: erhoben (ohne Angabe) oder „nicht erhoben“ (whenShown, ab 3.0.0). */
+function setWhenShown(excluded: boolean): void {
+  const dep = node.value?.dependsOn
+  if (!dep) return
+  const { whenShown: _weg, ...rest } = dep
+  set({ dependsOn: excluded ? { ...rest, whenShown: 'excluded' } : rest })
 }
 function setDefaultRules(rules: ConditionalDefault[]): void {
   set({ defaultWhen: rules.length ? rules : undefined })
@@ -162,6 +184,11 @@ function addDefaultRule(): void {
 }
 function updateDefaultRule(i: number, patch: Partial<ConditionalDefault>): void {
   setDefaultRules(defaultRules.value.map((r, k) => (k === i ? { ...r, ...patch } : r)))
+}
+/** Bedingung einer Standardwert-Regel ersetzen (nicht zusammenführen): Der Bedingungs-Editor nimmt `notOptions`
+ *  und `custom` durch Weglassen heraus; beim Zusammenführen blieben sie stehen (Code-Review 2026-12-08). */
+function updateDefaultRuleCondition(i: number, condition: Condition): void {
+  setDefaultRules(defaultRules.value.map((r, k) => (k === i ? { ...condition, value: r.value } : r)))
 }
 function removeDefaultRule(i: number): void {
   setDefaultRules(defaultRules.value.filter((_, k) => k !== i))
@@ -174,6 +201,8 @@ const listSummary = computed<string>(() => {
   if (!f || !count) return 'keine'
   const parts = [count === 1 ? '1 Option' : `${count} Optionen`]
   if (f.multiple) parts.push('Mehrfachauswahl')
+  if (f.defaultEmpty) parts.push('ohne Vorauswahl')
+  if (f.multiple && f.selectionOrder === 'clicked') parts.push('wie angeklickt')
   const sep = f.multiple ? multiSeparatorOf(f) : undefined
   if (sep !== undefined) parts.push(`Trenner „${sep.trim() || sep}“`)
   if (f.allowCustom) parts.push('individuell')
@@ -204,6 +233,27 @@ function setTitleOwnLine(on: boolean): void {
   if (on) set({ titleInline: false, inline: false, noSeparatorBefore: false })
   else set({ titleInline: true }) // explizit inline (ueberschreibt auch den mehrzeilig-Default)
 }
+// Medikationsplan, Zusatz zum Plan: Stelle und Bezeichnung. Die Vorschau zeigt die fertige Zeile mit Beispiel-
+// Medikamenten (dieselbe Registry wie der Protokolltext, Plan gekürzt auf „…“), je nach eingeschalteten Angaben.
+const ZUSATZ_POSITIONS = [
+  { key: 'before', label: 'Vor dem Plan' },
+  { key: 'after', label: 'Nach dem Plan' },
+] as const
+function setZusatzLabel(el: HTMLInputElement): void {
+  removeEmojiFrom(el) // tippbar halten (die Bridge kennt keine Emojis), auch im Online-Editor
+  setConfig({ zusatzLabel: el.value.trim() ? el.value : undefined })
+}
+const zusatzVorschau = computed(() => {
+  const n = node.value
+  if (!n || n.type !== 'function') return ''
+  const cfg = n.config ?? {}
+  const rows = [
+    { name: 'Apixaban', staerke: '5 mg', dosierung: '1-0-1', blutverduennung: 'noak' as const },
+    { name: 'Insulin glargin', dosierung: '0-0-0-20 IE', diabetes: 'insulin' as const },
+  ]
+  return FUNCTION_REGISTRY.medikamentenplan.renderBody({ state: 'function', rows, diabetesTyp: 'typ2' }, { ...cfg, rowLayout: 'block', rowPrefix: undefined, rowSuffix: undefined })
+})
+
 // Funktions-Zeilen-Format (config) mergen + leere Werte raeumen, damit das Modell rein bleibt.
 function setConfig(patch: Partial<FunctionConfig>): void {
   const n = node.value
@@ -230,6 +280,8 @@ watch(
   { immediate: true },
 )
 const filledOptions = computed<string[]>(() => (fieldNode.value?.options ?? []).filter((o) => o !== ''))
+// „immer vorn“ (pinnedOptions): nur echte Optionen einer Mehrfachauswahl zaehlen (wie im Einsatz).
+const pinnedCount = computed<number>(() => (fieldNode.value ? pinnedOptionsOf(fieldNode.value).length : 0))
 
 // --- Mehrfachauswahl: wie die gewaehlten Werte im Protokolltext verbunden werden (multiSeparator).
 // Auswahlknoepfe mit Beispiel aus den eigenen Optionen statt Klappliste (alle Varianten sichtbar, docs/sources.md).
@@ -304,7 +356,7 @@ function setDefaultYield(on: boolean): void {
 const idDraft = ref('')
 const idError = ref<string | null>(null)
 // „Als Baustein speichern": dezenter Erfolg/Fehler-Status; beim Knotenwechsel zurueckgesetzt (node-watch).
-// ok: Titel des gespeicherten Abschnitts (Meldung nennt den Ort je nach App/Editor), sonst die Fehlermeldung.
+// ok: Titel des Protokollbausteins (Meldung nennt den Ort je nach App/Editor), sonst die Fehlermeldung.
 const saveOutcome = ref<{ ok: true; title: string } | { ok: false; msg: string } | null>(null)
 watch(
   node,
@@ -458,7 +510,7 @@ async function saveAsBaustein(): Promise<void> {
         :title="node.defaultExcluded ? 'Nicht zusammen mit „Startet auf \u201anicht erhoben\u2018\u201c moeglich.' : undefined"
       >
         <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="node.required === true" :disabled="node.defaultExcluded === true" @change="set({ required: ($event.target as HTMLInputElement).checked || undefined })" />
-        <span class="text-sm">Pflichtfeld <span class="whitespace-nowrap text-base-content/75">(✓ / ✎, kein „nicht erhoben")</span></span>
+        <span class="min-w-0 text-sm">Pflichtfeld <span class="text-base-content/75">(✓ / ✎, kein „nicht erhoben")</span></span>
         <InfoTip :info="INFO.required" class="ml-auto" />
       </label>
 
@@ -488,18 +540,20 @@ async function saveAsBaustein(): Promise<void> {
           :disabled="node.required === true || !!node.dependsOn"
           @change="set({ defaultExcluded: ($event.target as HTMLInputElement).checked || undefined })"
         />
-        <span class="text-sm">Startet auf „nicht erhoben" <span class="whitespace-nowrap text-base-content/75">(nur bei Bedarf einschalten)</span></span>
+        <span class="min-w-0 text-sm">Startet auf „nicht erhoben" <span class="text-base-content/75">(nur bei Bedarf einschalten)</span></span>
         <InfoTip :info="node.type === 'function' ? INFO.functionStartsExcluded : INFO.fieldStartsExcluded" class="ml-auto" />
       </label>
 
-      <!-- FELD oder FUNKTION: in derselben Zeile wie das vorherige Element (inline) + Trenner-Opt-out darunter.
-           Haeufig gebraucht, deshalb hier und nicht unter „Erweitert". Standard ist eine eigene Zeile; entfaellt,
-           solange der Titel auf eigener Zeile steht (Banner = immer eigener Block). -->
-      <template v-if="(node.type === 'field' || node.type === 'function') && !titleOwnLine">
+      <!-- FELD, FUNKTION oder ABSCHNITT: in derselben Zeile wie das vorherige Element (inline) + Trenner-Opt-out
+           darunter. Haeufig gebraucht, deshalb hier und nicht unter „Erweitert". Standard ist eine eigene Zeile; entfaellt,
+           solange der Titel auf eigener Zeile steht (Banner = immer eigener Block, der Renderer ignoriert dann `inline`).
+           Abschnitt: auch ohne Titel (z. B. eine Mehrfachauswahl allein im Abschnitt haengt an die vorige Zeile an),
+           nie an der Wurzel. Regel: inlineSwitchShown (titleFormat.ts), Waechter: abschnittInline.test.ts. -->
+      <template v-if="inlineSwitchShown(node, isRoot)">
         <label class="flex w-full cursor-pointer items-center gap-2 py-0">
           <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="node.inline === true" @change="set(($event.target as HTMLInputElement).checked ? { inline: true } : { inline: false, noSeparatorBefore: false })" />
-          <span class="text-sm">Inline (an vorheriges Element anhängen statt neue Zeile)</span>
-          <InfoTip :info="INFO.inline" class="ml-auto" />
+          <span class="text-sm">Fortlaufend (direkt hinter dem vorigen Element)</span>
+          <InfoTip :info="node.type === 'container' ? INFO.sectionInline : INFO.inline" class="ml-auto" />
         </label>
         <label v-if="node.inline" class="flex w-full cursor-pointer items-center gap-2 border-l-2 border-base-300 py-0 pl-3">
           <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="node.noSeparatorBefore === true" @change="set({ noSeparatorBefore: ($event.target as HTMLInputElement).checked })" />
@@ -513,10 +567,12 @@ async function saveAsBaustein(): Promise<void> {
            die Kinder), also greift weder Einklappen (EinsatzSection) noch „nicht erhoben" (Zustand nur pro Sektion
            setzbar) — beide waeren an der ersten Ebene wirkungslos. -->
       <label v-if="node.type === 'container' && !isRoot" class="flex w-full cursor-pointer items-center gap-2 py-0">
-        <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="node.collapsible === true" @change="set({ collapsible: ($event.target as HTMLInputElement).checked })" />
-        <span class="text-sm">einklappbar</span>
+        <!-- In einem einklappbaren Abschnitt wirkungslos: aus, solange nicht gesetzt; ist er gesetzt, bleibt er abschaltbar. -->
+        <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="node.collapsible === true" :disabled="!!collapseOuter && node.collapsible !== true" @change="set({ collapsible: ($event.target as HTMLInputElement).checked })" />
+        <span class="text-sm" :class="{ 'text-base-content/75': collapseOuter }">einklappbar</span>
         <InfoTip :info="INFO.collapsible" class="ml-auto" />
       </label>
+      <p v-if="node.type === 'container' && !isRoot && collapseOuter" class="text-xs text-base-content/75" data-nested-collapse-note>{{ NESTED_COLLAPSE_TEXT.note(nodeLabel(collapseOuter)) }}</p>
       <label
         v-if="node.type === 'container' && !isRoot"
         class="flex w-full items-center gap-2 py-0"
@@ -545,20 +601,22 @@ async function saveAsBaustein(): Promise<void> {
           :disabled="!!node.dependsOn"
           @change="set(($event.target as HTMLInputElement).checked ? { defaultExcluded: true, excludable: true } : { defaultExcluded: undefined })"
         />
-        <span class="text-sm">Startet auf „nicht erhoben" <span class="whitespace-nowrap text-base-content/75">(nur bei Bedarf zuschalten)</span></span>
+        <span class="min-w-0 text-sm">Startet auf „nicht erhoben" <span class="text-base-content/75">(nur bei Bedarf zuschalten)</span></span>
         <InfoTip :info="INFO.sectionStartsExcluded" class="ml-auto" />
       </label>
 
       <!-- CONTAINER (nicht Wurzel): den Teilbaum als wiederverwendbaren Baustein in der Bibliothek ablegen -->
       <div v-if="node.type === 'container' && !isRoot" class="space-y-1">
+        <!-- Der längere Name („Als Protokollbaustein speichern“) bricht auf 320er Handys im Knopf um, statt das ⓘ aus dem Panel
+             zu schieben (Prüfung kleine Bildschirme, Build 53). -->
         <div class="flex items-center gap-1">
-          <button type="button" class="btn btn-outline btn-sm" @click="saveAsBaustein">Für andere Vorlagen speichern</button>
+          <button type="button" class="btn btn-outline btn-sm h-auto min-h-9 min-w-0 shrink whitespace-normal py-1.5 leading-snug" @click="saveAsBaustein">Als Protokollbaustein speichern</button>
           <InfoTip :info="isOnlineEditor ? INFO.saveForOtherTemplatesEditor : INFO.saveForOtherTemplates" class="ml-1" />
         </div>
         <p v-if="saveOutcome" class="text-xs" :class="saveOutcome.ok ? 'text-success' : 'text-error'" data-save-outcome>
           <template v-if="!saveOutcome.ok">{{ saveOutcome.msg }}</template>
-          <template v-else-if="isOnlineEditor">„{{ saveOutcome.title }}“ unter „Gespeicherte Abschnitte“ gespeichert.</template>
-          <template v-else>„{{ saveOutcome.title }}“ unter <TabRef tab="bausteine" /> gespeichert.</template>
+          <template v-else-if="isOnlineEditor">„{{ saveOutcome.title }}“ unter „Protokollbausteine“ gespeichert.</template>
+          <template v-else>„{{ saveOutcome.title }}“ in <TabRef tab="vorlagen" /> bei den Protokollbausteinen gespeichert.</template>
         </p>
       </div>
         </div>
@@ -589,8 +647,9 @@ async function saveAsBaustein(): Promise<void> {
           </div>
           <template v-if="filledOptions.length">
             <p class="text-sm [overflow-wrap:anywhere]">{{ optionsPreview }}</p>
-            <p v-if="!(node.multiple && node.defaultEmpty)" class="text-xs text-base-content/75 [overflow-wrap:anywhere]">Standard: {{ effectiveFieldDefault }}</p>
+            <p v-if="!node.defaultEmpty" class="text-xs text-base-content/75 [overflow-wrap:anywhere]">Standard: {{ effectiveFieldDefault }}</p>
             <p v-if="node.multiple && (node.exclusiveOptions ?? []).length" class="text-xs text-base-content/75">Schließt andere aus: {{ (node.exclusiveOptions ?? []).length === 1 ? '1 Option' : `${(node.exclusiveOptions ?? []).length} Optionen` }}</p>
+            <p v-if="pinnedCount" class="text-xs text-base-content/75" data-options-pinned-summary>Immer vorn: {{ pinnedCount === 1 ? '1 Option' : `${pinnedCount} Optionen` }}</p>
           </template>
           <p v-else class="text-xs text-base-content/75">Noch keine Optionen: das Feld ist ein Textfeld.</p>
           <button type="button" class="btn btn-outline btn-sm min-h-11 w-full" data-options-edit @click="optionsOpen = true">{{ filledOptions.length ? 'Optionen bearbeiten' : 'Auswahlliste anlegen' }}</button>
@@ -613,13 +672,21 @@ async function saveAsBaustein(): Promise<void> {
           <InfoTip :info="INFO.customStartEmpty" class="ml-auto" />
         </label>
         <label v-if="node.options && node.options.length" class="flex w-full cursor-pointer items-center gap-2 py-0">
-          <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="node.multiple === true" @change="set(($event.target as HTMLInputElement).checked ? { multiple: true } : { multiple: undefined, exclusiveOptions: undefined, defaultEmpty: undefined, multiSeparator: undefined })" />
+          <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="node.multiple === true" @change="set(($event.target as HTMLInputElement).checked ? { multiple: true } : { multiple: undefined, exclusiveOptions: undefined, pinnedOptions: undefined, selectionOrder: undefined, multiSeparator: undefined })" />
           <span class="text-sm">Mehrfachauswahl erlauben</span>
           <InfoTip :info="INFO.multiple" class="ml-auto" />
         </label>
-        <!-- Optional OHNE Vorauswahl starten (z. B. Einsatzcodes). Ohne den Schalter bleibt die
-             Standard-Option wie bisher vorausgewaehlt. Beim Einschalten den (dann bedeutungslosen) Standard raeumen. -->
-        <label v-if="node.multiple" class="flex w-full cursor-pointer items-center gap-2 py-0">
+        <!-- Mehrfachauswahl: gewaehlte Werte in der Reihenfolge, wie angeklickt (ab App 3.0.0). Ohne den Schalter wie bisher
+             in Listenreihenfolge. Faellt mit der Mehrfachauswahl weg. -->
+        <label v-if="node.multiple" class="flex w-full cursor-pointer items-center gap-2 py-0" data-selection-order>
+          <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="node.selectionOrder === 'clicked'" @change="set({ selectionOrder: ($event.target as HTMLInputElement).checked ? 'clicked' : undefined })" />
+          <span class="text-sm">Reihenfolge wie angeklickt <span class="text-base-content/75">(sonst wie in der Liste)</span></span>
+          <InfoTip :info="INFO.selectionOrder" class="ml-auto" />
+        </label>
+        <!-- Optional OHNE Vorauswahl starten (z. B. Einsatzcodes), bei Einfach- und Mehrfachauswahl (Einzelauswahl ab
+             App 3.0.0). Ohne den Schalter bleibt die Standard-Option wie bisher vorausgewaehlt. Beim Einschalten den
+             (dann bedeutungslosen) Standard raeumen. Der Wechsel der Auswahlart laesst den Schalter stehen. -->
+        <label v-if="node.options && node.options.length" class="flex w-full cursor-pointer items-center gap-2 py-0" data-default-empty>
           <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="node.defaultEmpty === true" @change="set(($event.target as HTMLInputElement).checked ? { defaultEmpty: true, default: undefined } : { defaultEmpty: undefined })" />
           <span class="text-sm">Startet ohne Auswahl <span class="text-base-content/75">(nichts vorausgewählt, z. B. Einsatzcodes)</span></span>
           <InfoTip :info="INFO.defaultEmpty" class="ml-auto" />
@@ -700,6 +767,40 @@ async function saveAsBaustein(): Promise<void> {
               </fieldset>
             </template>
           </template>
+          <!-- Nur Medikationsplan: Zeile „Zusatz“ zum Plan, beide Angaben einzeln schaltbar, in bestehenden Vorlagen aus.
+               Welche Präparate zählen, steht in der PZN-Bibliothek (functions/medZusatz.ts). Bezeichnung und Stelle
+               erst, wenn eine Angabe an ist (Maintainer 2026-12-08: „CAVE“, vor oder nach dem Plan). -->
+          <div v-if="node.functionKind === 'medikamentenplan'" class="space-y-2 pt-2" data-zusatz-config>
+            <span class="text-xs font-semibold text-base-content/75">Zusatz zum Plan</span>
+            <label class="flex w-full cursor-pointer items-center gap-2 py-0">
+              <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="!!node.config?.zusatzDiabetes" @change="setConfig({ zusatzDiabetes: ($event.target as HTMLInputElement).checked || undefined })" />
+              <span class="min-w-0 text-sm">Diabetes<span class="block text-xs text-base-content/75">Typ, insulinpflichtig</span></span>
+              <InfoTip :info="INFO.zusatzDiabetes" class="ml-auto" />
+            </label>
+            <label class="flex w-full cursor-pointer items-center gap-2 py-0">
+              <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="!!node.config?.zusatzBlutverduennung" @change="setConfig({ zusatzBlutverduennung: ($event.target as HTMLInputElement).checked || undefined })" />
+              <span class="min-w-0 text-sm">Blutverdünnung<span class="block text-xs text-base-content/75">NOAK, Vitamin-K-Antagonist, Thrombozytenhemmer</span></span>
+              <InfoTip :info="INFO.zusatzBlutverduennung" class="ml-auto" />
+            </label>
+            <template v-if="zusatzEnabled(node.config)">
+              <fieldset class="fieldset" data-zusatz-label>
+                <legend class="fieldset-legend">Bezeichnung <InfoTip :info="INFO.zusatzLabel" /></legend>
+                <!-- data-emoji-free: in der App verschwinden Emojis sofort; im Online-Editor räumt der Handler sie weg. -->
+                <input class="input w-full" data-emoji-free :value="node.config?.zusatzLabel ?? ''" :placeholder="ZUSATZ_LABEL_STANDARD" autocomplete="off" @input="setZusatzLabel($event.target as HTMLInputElement)" />
+                <p class="text-xs text-base-content/75">leer = Standard „{{ ZUSATZ_LABEL_STANDARD }}“</p>
+              </fieldset>
+              <fieldset class="fieldset min-w-0" data-zusatz-position>
+                <legend class="fieldset-legend">Stelle im Protokolltext <InfoTip :info="INFO.zusatzPosition" /></legend>
+                <div class="space-y-0">
+                  <label v-for="c in ZUSATZ_POSITIONS" :key="c.key" class="flex min-h-11 cursor-pointer items-center gap-2">
+                    <input type="radio" class="radio radio-sm shrink-0" :name="`zusatz-position-${node.id}`" :checked="(node.config?.zusatzPosition ?? 'before') === c.key" :data-zusatz-position-choice="c.key" @change="setConfig({ zusatzPosition: c.key === 'after' ? 'after' : undefined })" />
+                    <span class="min-w-0 text-sm">{{ c.label }}</span>
+                  </label>
+                </div>
+              </fieldset>
+              <p class="rounded-lg bg-base-100 px-2 py-1.5 text-xs [overflow-wrap:anywhere]" data-zusatz-vorschau><span class="block font-semibold">So steht es im Protokolltext</span><span class="whitespace-pre-line">{{ zusatzVorschau }}</span></p>
+            </template>
+          </div>
         </div>
       </details>
 
@@ -731,7 +832,7 @@ async function saveAsBaustein(): Promise<void> {
               <InfoTip :info="INFO.dependencyVisible" class="ml-auto" />
             </label>
             <p v-if="!depCandidates.length && !node.dependsOn" class="text-xs text-base-content/75">
-              In dieser Vorlage gibt es noch kein anderes Feld mit Auswahl-Optionen, von dem dieses Element abhängen könnte.
+              In dieser Protokollvorlage gibt es noch kein anderes Feld mit Auswahl-Optionen, von dem dieses Element abhängen könnte.
             </p>
             <template v-if="node.dependsOn">
               <div v-for="(c, i) in depConditions" :key="i" class="space-y-2 rounded-lg border border-base-300 p-3">
@@ -739,7 +840,7 @@ async function saveAsBaustein(): Promise<void> {
                   <span class="text-xs font-semibold text-base-content/75">Bedingung {{ i + 1 }}</span>
                   <button v-if="depConditions.length > 1" type="button" class="btn btn-ghost btn-xs text-error" @click="removeCondition(i)">Entfernen</button>
                 </div>
-                <ConditionEditor :root="root" :condition="c" :choices="depCandidates" options-label="Trifft zu, wenn eine davon gewählt ist" @update="updateCondition(i, $event)" />
+                <ConditionEditor :root="root" :condition="c" :choices="depCandidates" options-label="Trifft zu, wenn eine davon gewählt ist" not-options-label="Trifft zu, wenn keine davon gewählt ist" @update="updateCondition(i, $event)" />
               </div>
               <button v-if="depConditions.length < MAX_CONDITIONS" type="button" class="btn btn-ghost btn-xs" @click="addCondition">＋ Weitere Bedingung</button>
               <label v-if="depConditions.length > 1" class="flex w-full cursor-pointer items-center gap-2 py-0">
@@ -747,6 +848,17 @@ async function saveAsBaustein(): Promise<void> {
                 <span class="text-sm">Eine Bedingung genügt <span class="text-base-content/75">(sonst müssen alle zutreffen)</span></span>
                 <InfoTip :info="INFO.dependencyAny" class="ml-auto" />
               </label>
+              <!-- Wenn die Bedingung zutrifft: erhoben (wie bisher) oder erscheinen, aber „nicht erhoben“ (Maintainer 2026-12-14,
+                   Umfrage „Weg 1“). Ältere Apps ignorieren die Angabe und erheben wie bisher. -->
+              <fieldset class="fieldset min-w-0" data-dep-when-shown>
+                <legend class="fieldset-legend">Wenn die Bedingung zutrifft <InfoTip :info="INFO.dependencyWhenShown" /></legend>
+                <div class="space-y-0">
+                  <label v-for="c in WHEN_SHOWN_CHOICES" :key="c.key" class="flex min-h-11 cursor-pointer items-center gap-2">
+                    <input type="radio" class="radio radio-sm shrink-0" :name="`dep-when-shown-${node.id}`" :checked="(node.dependsOn.whenShown === 'excluded') === (c.key === 'excluded')" :data-dep-when-shown-choice="c.key" @change="setWhenShown(c.key === 'excluded')" />
+                    <span class="min-w-0 text-sm">{{ c.label }}</span>
+                  </label>
+                </div>
+              </fieldset>
             </template>
           </div>
 
@@ -761,7 +873,7 @@ async function saveAsBaustein(): Promise<void> {
                 <span class="text-xs font-semibold text-base-content/75">Regel {{ i + 1 }}</span>
                 <button type="button" class="btn btn-ghost btn-xs text-error" @click="removeDefaultRule(i)">Entfernen</button>
               </div>
-              <ConditionEditor :root="root" :condition="r" :choices="depCandidates" options-label="Gilt, wenn eine davon gewählt ist" @update="updateDefaultRule(i, $event)" />
+              <ConditionEditor :root="root" :condition="r" :choices="depCandidates" options-label="Gilt, wenn eine davon gewählt ist" not-options-label="Gilt, wenn keine davon gewählt ist" @update="updateDefaultRuleCondition(i, $event)" />
               <fieldset class="fieldset">
                 <legend class="fieldset-legend">Standardwert in diesem Fall</legend>
                 <select v-if="ownOptions.length" class="select w-full" :value="ownOptions.includes(r.value) ? r.value : ''" @change="updateDefaultRule(i, { value: ($event.target as HTMLSelectElement).value })">
@@ -798,21 +910,21 @@ async function saveAsBaustein(): Promise<void> {
         <div class="space-y-3 px-4 pb-4">
           <!-- Identifier (id): interner Schluessel, auto-vergeben, selten noetig. Sichtbare Inline-Validierung.
                NICHT fuer die Wurzel: deren id IST die Vorlagen-Kennung (Bibliothek) - ein Rename hier wuerde
-               editorActiveId desynchronisieren (Editor spraenge bei mehreren Vorlagen still auf eine andere). -->
+               editorActiveId desynchronisieren (Editor spraenge bei mehreren Protokollvorlagen still auf eine andere). -->
           <fieldset v-if="!isRoot" class="fieldset">
             <legend class="fieldset-legend">Kennung (id) <InfoTip :info="INFO.id" /></legend>
             <input class="input w-full font-mono" :class="idError ? 'input-error' : ''" v-model="idDraft" @change="commitId" @blur="commitId" />
             <p v-if="idError" role="alert" class="flex items-start gap-1 text-sm text-error"><span aria-hidden="true">⚠</span><span>{{ idError }}</span></p>
             <p v-else class="text-xs text-base-content/75">Interne Kennung · wird automatisch vergeben · normalerweise nicht ändern</p>
           </fieldset>
-          <p v-else class="text-xs text-base-content/75">Oberste Ebene der Vorlage · die Kennung „{{ node.id }}" wird über die Bibliothek verwaltet (Titel umbenennen).</p>
+          <p v-else class="text-xs text-base-content/75">Oberste Ebene der Protokollvorlage · die Kennung „{{ node.id }}" wird über die Bibliothek verwaltet (Titel umbenennen).</p>
 
           <!-- CONTAINER: Ausgabe-Optionen (Feld-Trenner + Text wenn leer) -->
           <template v-if="node.type === 'container'">
             <fieldset v-if="node.children.length > 0" class="fieldset">
               <legend class="fieldset-legend">Feld-Trenner (zwischen inline-Elementen) <InfoTip :info="INFO.separator" /></legend>
               <input class="input w-full font-mono" :value="node.separator ?? ''" :placeholder="separatorPlaceholder" @input="setSeparator(($event.target as HTMLInputElement).value)" />
-              <p v-if="isRoot" class="text-xs text-base-content/75">Gilt für die ganze Vorlage · leer = „, "</p>
+              <p v-if="isRoot" class="text-xs text-base-content/75">Gilt für die ganze Protokollvorlage · leer = „, "</p>
               <p v-else class="text-xs text-base-content/75">leer = erbt · aktuell wirksam: „{{ effectiveSeparator }}"</p>
             </fieldset>
             <!-- „Text wenn leer" NICHT am Wurzel-Container: greift nur, wenn das GANZE Protokoll leer

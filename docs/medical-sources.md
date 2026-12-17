@@ -215,6 +215,53 @@ wahrscheinlich". Der Text ist je Vorlage frei wählbar (Einstellung „Text ab 3
   üblichen Wiedergabe der Originalarbeit; im Volltext geprüft sind sie nicht. Kariman 2015 nennt für
   seine Auswertung eine längere Liste.
 
+## PERRLA (Pupillen-Befund)
+
+Funktion „PERRLA" (Maintainer 2026-12-07): einfache Antworten wie bei FAST4D, keine Millimeter-Eingabe; die
+Millimeter-Grenzen stehen im Hilfetext jeder Zeile. Weite (eng / mittelweit / weit), gleich weit, rund,
+Lichtreaktion (prompt / träge / keine), Akkommodation (vorbelegt „nicht geprüft"). Auffällig ab einem auffälligen
+Punkt, kein Score. Umsetzung: `packages/shared/tools/perrlaDefs.mjs`. Recherche am 2026-12-07, Wortlaute aus den
+Primärquellen.
+
+- **Akronym und seine Grenzen:** „The popular acronym PERRLA—pupils equal, round, and reactive to light and
+  accommodation—is a convenient but incomplete description of pupillomotor function. It specifically omits
+  important clinical data such as the actual size and shape of each pupil …" → Spector RH. *The Pupils.* In:
+  Walker HK, Hall WD, Hurst JW (Hrsg.). Clinical Methods. 3. Aufl. Butterworths 1990, Kap. 58. PMID 21250222,
+  NCBI Bookshelf NBK381. Deshalb ist die **Weite** eine eigene Zeile.
+- **Normweite:** „The normal pupil size in adults varies from 2 to 4 mm in diameter in bright light to 4 to 8 mm in
+  the dark." → Spector 1990. Hilfetext: mittelweit etwa 2–4 mm, eng unter etwa 2 mm.
+- **Weit:** „A pupillary size of >4 mm is recommended as the measure for a dilated pupil." → Brain Trauma
+  Foundation, AANS. *Pupillary diameter and light reflex.* J Neurotrauma 2000;17(6-7):583-90,
+  DOI <https://doi.org/10.1089/neu.2000.17.583> (Prognose-Leitlinie; die präklinischen Ausgaben nennen keinen
+  Wert). Hilfetext: weit über etwa 4 mm bei Licht.
+- **Anisokorie und lichtstarr:** „Clinically significant asymmetry is defined as > 1 mm difference in diameter",
+  „A fixed pupil is defined as <1 mm response to bright light", „Pupillary asymmetry less than 1 mm is normal and
+  has no pathologic significance", physiologische Anisokorie „in up to 20% of the population"; Beurteilung „after
+  the patient has been resuscitated and stabilized" → Lulla A et al. *Prehospital Guidelines for the Management of
+  Traumatic Brain Injury – 3rd Edition.* Prehosp Emerg Care 2023;27(5):507-538,
+  DOI <https://doi.org/10.1080/10903127.2023.2187905> (Empfehlung „Strong"). Gleiche Definitionen schon in der
+  2. Auflage (Badjatia N et al., Prehosp Emerg Care 2008;12 Suppl 1:S1-52).
+- **Inhalt der Pupillenprüfung:** „The bilateral pupillary exam consists of assessment of pupil size, symmetry,
+  and reaction to light." → Lulla 2023. Akkommodation kommt dort nicht vor; deshalb ist sie vorbelegt „nicht
+  geprüft" und zählt nur, wenn erhoben.
+- **Form:** Die ovale Pupille „has been considered a transitional state preceding the mydriatic and fixed pupil of
+  a full-blown transtentorial herniation" → Bremner FD, Drapkin AJ. Front Neurol 2019;10:75,
+  DOI <https://doi.org/10.3389/fneur.2019.00075>.
+- **„prompt / träge":** gebräuchlich, aber nicht definiert: „Although the terms ‚brisk' or ‚sluggish' are often
+  used, it is unclear what characteristics of the PLR result in this description." → Dance S et al. J Neurosci
+  Nurs 2020;52(3):128-131, DOI <https://doi.org/10.1097/JNN.0000000000000501>. Deshalb im Hilfetext nur „langsam
+  oder wenig"; festgelegt ist allein „keine" (lichtstarr, < 1 mm). Übereinstimmung zwischen Untersuchern nur
+  mäßig (Größe κ = 0,54, Form κ = 0,62, Reaktion κ = 0,40) → Olson DM et al. Neurocrit Care 2016;24(2):251-7,
+  DOI <https://doi.org/10.1007/s12028-015-0182-1>.
+- **Präklinische Praxis:** „more than 95% of the participants paid most attention to the size, isocoria and direct
+  light reflex", Form und konsensuelle Reaktion zweitrangig → Brauckmann V et al. BMC Emerg Med 2024;24:164,
+  DOI <https://doi.org/10.1186/s12873-024-01076-w>. Die konsensuelle Reaktion ist deshalb keine eigene Zeile.
+- **Dokumentationspflicht (deutsch):** „Die wiederholte Erfassung und Dokumentation von Bewusstseinslage,
+  Pupillenfunktion und Glasgow Coma Scale soll erfolgen." → S3-Leitlinie Polytrauma/Schwerverletzten-Behandlung,
+  AWMF 187-023, Version 4.1 (12/2022), Empfehlung 1.6.3, Grad A. Begriff „lichtstarr" aus dem Hintergrundtext.
+- **Nicht verifiziert:** Ursprung des Akronyms; eine Leitlinienaussage, dass die Akkommodation präklinisch
+  entbehrlich ist (nur indirekt, s. o.).
+
 ## BMI (Body-Mass-Index)
 
 - **Quelle:** WHO. *Obesity: preventing and managing the global epidemic.* WHO
@@ -277,3 +324,56 @@ vom Maintainer kuratiert/freigegeben.
   Anlage 3 zum Bundesmantelvertrag-Ärzte; Data-Matrix mit XML-Ultrakurzformat.
   ResQDocs **transkribiert** ausschließlich die im Code enthaltenen,
   **ärztlich verordneten** Medikationszeilen - **keine Dosisberechnung**.
+
+## Medikationsplan: Zusatz „Diabetes“ und „Blutverdünnung“
+
+> Keine Rechenhilfe, sondern eine Einteilung für die Zeile „Zusatz“ zum Plan
+> (`packages/shared/functions/medZusatz.ts`). Die App ordnet **keinen Wirkstoff selbst
+> zu**: Ob ein Präparat als NOAK, Vitamin-K-Antagonist, Thrombozytenhemmer, Insulin oder
+> anderes Antidiabetikum zählt, pflegt die dokumentierende Person in ihrer PZN-Bibliothek
+> (bzw. wählt es im Einsatz bei unbekannter PZN). Belegt ist hier nur die Einteilung.
+
+- **Diabetes-Typ (Auswahl im Einsatz):** DDG-Praxisempfehlung, Landgraf R, Heinemann L,
+  Schwarz T et al. *Definition, Klassifikation, Diagnostik und Differenzialdiagnostik des
+  Diabetes mellitus: Update 2025.* Diabetol Stoffwechs 2025; 20 (Suppl 2): S127–S143.
+  DOI 10.1055/a-2566-7533. Vorfassung: Schwarz T, Niederau C, Pleus S et al., Update 2024,
+  Diabetol Stoffwechs 2024; 19: S125–S137, DOI 10.1055/a-2312-0252
+  (<https://www.ddg.info/fileadmin/user_upload/DuS_2024_S02_Praxisempfehlungen_Schwarz_Definition.pdf>).
+  Tab. 1 („Diabetes-Klassifikation und differenzialdiagnostische Kriterien“) führt
+  Typ-1-Diabetes, Typ-2-Diabetes, MODY, andere spezifische Diabetestypen und
+  Gestationsdiabetes. Auswahl in der App: **Typ offen** (Typ nicht bekannt),
+  **Typ 1**, **Typ 2**, **andere Form** (MODY und andere spezifische Typen zusammengefasst),
+  **Gestationsdiabetes**. „insulinpflichtig“ ist keine eigene Klasse: Es steht in der Zeile,
+  wenn ein als Insulin markiertes Präparat im Plan ist.
+- **Diabetes nur aus anderem Antidiabetikum ist ein Vorschlag:** McDonagh TA, Metra M,
+  Adamo M et al. *2021 ESC Guidelines for the diagnosis and treatment of acute and chronic
+  heart failure.* Eur Heart J 2021; 42 (36): 3599–3726. DOI 10.1093/eurheartj/ehab368
+  (online geprüft 2026-12-08). Die Leitlinie empfiehlt die SGLT2-Hemmer Dapagliflozin und
+  Empagliflozin bei Herzinsuffizienz mit reduzierter Ejektionsfraktion unabhängig von einem
+  Diabetes. Ein als „anderes Antidiabetikum“ markiertes Präparat belegt also keinen Diabetes:
+  Ohne Insulin im Plan zeigt die App nur den Vorschlag „Diabetes ?“; in den Protokolltext
+  kommt der Diabetes erst, wenn im Einsatz ein Typ gewählt ist (auch „Typ offen“,
+  Maintainer 2026-12-08). Mit Insulin im Plan steht er wie bisher ohne Wahl.
+- **Blutverdünnung, Gruppen NOAK und Vitamin-K-Antagonist:** Van Gelder IC, Rienstra M,
+  Bunting KV et al. *2024 ESC Guidelines for the management of atrial fibrillation developed
+  in collaboration with the European Association for Cardio-Thoracic Surgery (EACTS).*
+  Eur Heart J 2024; 45 (36): 3314–3414. DOI 10.1093/eurheartj/ehae176. Die Leitlinie
+  unterscheidet orale Antikoagulation mit direkten oralen Antikoagulanzien (DOAC, im
+  deutschen Sprachgebrauch NOAK) und Vitamin-K-Antagonisten und grenzt beide von der
+  Thrombozytenhemmung ab.
+- **Blutverdünnung, Gruppe Heparin** (niedermolekulare Heparine, Fondaparinux, Danaparoid; Maintainer 2026-12-15;
+  unfraktioniertes Heparin ebenso, Maintainer 2026-12-16): Konstantinides SV, Meyer G, Becattini C et al. *2019 ESC Guidelines for the diagnosis
+  and management of acute pulmonary embolism developed in collaboration with the European Respiratory Society
+  (ERS).* Eur Heart J 2020; 41 (4): 543–603. DOI 10.1093/eurheartj/ehz405 (parenterale Antikoagulation mit
+  niedermolekularem Heparin, Fondaparinux oder unfraktioniertem Heparin als eigene Gruppe neben den oralen
+  Antikoagulanzien). Danaparoid: Cuker A, Arepally GM, Chong BH et al. *American Society of Hematology 2018
+  guidelines for management of venous thromboembolism: heparin-induced thrombocytopenia.* Blood Adv 2018;
+  2 (22): 3360–3392. DOI 10.1182/bloodadvances.2018024489 (nicht-heparinische parenterale Antikoagulanzien,
+  u. a. Danaparoid und Fondaparinux).
+- **Blutverdünnung, Gruppe Thrombozytenhemmer:** Byrne RA, Rossello X, Coughlan JJ et al.
+  *2023 ESC Guidelines for the management of acute coronary syndromes.* Eur Heart J 2023;
+  44 (38): 3720–3826. DOI 10.1093/eurheartj/ehad191 (antithrombozytäre Therapie, z. B.
+  Acetylsalicylsäure, P2Y12-Hemmer, als eigene Gruppe neben der Antikoagulation).
+- **Grenze:** Ein Präparat kann je nach Stärke unterschiedlich zählen (z. B. ASS 100 mg
+  als Thrombozytenhemmer, ASS 500 mg als Schmerzmittel, Maintainer 2026-12-08); deshalb
+  gilt die Markierung je PZN, nicht je Wirkstoff.

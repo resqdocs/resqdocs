@@ -5,13 +5,13 @@
  * sich die Share-Logik via useTemplateExport. Serialisierung/Validierung liegt rein + node-getestet in
  * rebuild/templateIO.ts. Import ergaenzt/ersetzt im geteilten Baum -> sofort in Editor UND Einsatz.
  */
+import { appTransferConfig } from '@/diagnostics/transferConfig'
 import { ref, computed, watch, nextTick } from 'vue'
 import type { Container } from '@resqdocs/protocol-core/model'
 import { useProtocolTree } from '@resqdocs/protocol-core-ui/useProtocolTree'
-import { templateLabel } from '@resqdocs/protocol-core-ui/nodeLabel'
 import { useTreeEditor } from '@resqdocs/protocol-core-ui/treeEditor'
 import { exportCollection, describeCollection } from '@resqdocs/protocol-core/collectionIO'
-import ShareExtrasPick from '@resqdocs/protocol-core-ui/components/ShareExtrasPick.vue'
+import SharePick from '@resqdocs/protocol-core-ui/components/SharePick.vue'
 import { useBlockLibrary } from '@resqdocs/protocol-core-ui/useBlockLibrary'
 import { useBausteine } from '@/composables/useBausteine'
 import { detectAndParse, kindNoun } from '@resqdocs/protocol-core/importRouter'
@@ -31,9 +31,8 @@ import { ohneEigeneVorlage } from './aiToolHint'
 import { FEATURE_VERSIONS } from '@/featureVersions'
 
 // Optionaler Dev-Override der Transfer-Dienst-URL (sonst Default aus dem Client).
-const transferCfg = (import.meta.env.VITE_TRANSFER_URL as string | undefined)
-  ? { baseUrl: import.meta.env.VITE_TRANSFER_URL as string }
-  : undefined
+// Basis-Adresse wie bisher (VITE_TRANSFER_URL), dazu Status und Dauer im Fehlerprotokoll (diagnostics/transferConfig.ts).
+const transferCfg = appTransferConfig
 
 const tree = useProtocolTree()
 const { root } = tree
@@ -49,38 +48,41 @@ const msg = ref<{ kind: 'ok' | 'err'; text: string } | null>(null)
 const copied = ref(false)
 const { sharing, shareCollection } = useTemplateExport()
 
-// Export-Auswahl: eine oder mehrere Vorlagen. Default = die aktive und folgt ihr, solange nur eine
-// gewählt ist. Mehrere = Sammlung (Datei, Link und QR); eine = Einzelformat, das auch ältere Apps lesen.
+// Export-Auswahl (SharePick): Beim Öffnen genau die aktive Vorlage; mehr kommt erst über „Mehr mitteilen“ dazu.
+// Mehrere Teile = Sammlung (Datei, Link und QR); eine Vorlage = Einzelformat, das auch ältere Apps lesen.
 const selectedIds = ref<string[]>([root.value.id])
 watch(() => root.value.id, (id) => { if (selectedIds.value.length <= 1) selectedIds.value = [id] })
 // In der Reihenfolge der Bibliothek, nicht der Klick-Reihenfolge; gelöschte Vorlagen fallen heraus.
 const selectedTemplates = computed<Container[]>(() => protocols.value.filter((p) => selectedIds.value.includes(p.id)))
-const allSelected = computed(() => selectedTemplates.value.length === protocols.value.length)
-function toggleSelected(id: string, on: boolean): void {
-  selectedIds.value = on ? [...new Set([...selectedIds.value, id])] : selectedIds.value.filter((x) => x !== id)
-  shareLink.value = null // ein alter Link passt nicht mehr zur Auswahl
-}
-function toggleAllSelected(): void {
-  selectedIds.value = allSelected.value ? [root.value.id] : protocols.value.map((p) => p.id)
-  shareLink.value = null
-}
-// Zusätzlich gespeicherte Abschnitte und Textbausteine mitgeben (Häkchen, Standard aus). Alles zusammen geht als
-// eine Sammlung über Datei, Link und QR; auch ohne Vorlage möglich.
+// Zusätzlich Protokollbausteine und Textvorlagen. Alles zusammen geht als eine Sammlung über Datei, Link und
+// QR; auch ohne Vorlage möglich.
 const blockLib = useBlockLibrary()
 const bausteine = useBausteine()
-const withBlocks = ref(false)
-const withSnippets = ref(false)
 const blockIds = ref<string[]>([])
 const snippetIds = ref<string[]>([])
-const selectedBlocks = computed<Container[]>(() => (withBlocks.value ? blockLib.blocks.value.filter((b) => blockIds.value.includes(b.id)) : []))
+const selectedBlocks = computed<Container[]>(() => blockLib.blocks.value.filter((b) => blockIds.value.includes(b.id)))
 const selectedSnippets = computed(() =>
-  withSnippets.value ? bausteine.snippets.value.filter((s) => snippetIds.value.includes(s.id) && s.text.trim()).map((s) => ({ title: s.title, text: s.text })) : [],
+  bausteine.snippets.value.filter((s) => snippetIds.value.includes(s.id) && s.text.trim()).map((s) => ({ title: s.title, text: s.text })),
 )
 const selectedCount = computed(() => selectedTemplates.value.length + selectedBlocks.value.length + selectedSnippets.value.length)
 const mitExtras = computed(() => selectedBlocks.value.length + selectedSnippets.value.length > 0)
-watch([withBlocks, withSnippets, blockIds, snippetIds], () => { shareLink.value = null })
+// Ein alter Link passt nicht mehr zur Auswahl.
+watch([selectedIds, blockIds, snippetIds], () => { shareLink.value = null })
+// Jedes Öffnen und jedes Schließen des Fensters fängt bei null an (Maintainer 2026-12-12): nur die aktive Vorlage,
+// kein Link von vorher, „Mehr mitteilen“ eingeklappt (shareRound hängt die Auswahl neu ein), Gültigkeit „1× lesen“.
+const shareRound = ref(0)
+function resetShare(): void {
+  selectedIds.value = [root.value.id]
+  blockIds.value = []
+  snippetIds.value = []
+  shareLink.value = null
+  ttl.value = 'burn'
+  linkCopied.value = false
+  copied.value = false
+  shareRound.value++
+}
 watch(mode, (m) => {
-  // Für die Auswahl die Bibliotheken laden (TemplateIO kann vor dem Bausteine-Tab geöffnet werden).
+  // Für die Auswahl die Bibliotheken laden (TemplateIO kann vor den Gruppen im Tab Vorlagen geöffnet werden).
   if (m !== 'export') return
   if (!blockLib.loaded.value) void blockLib.reload().catch(() => {})
   if (!bausteine.loaded.value) void bausteine.reload().catch(() => {})
@@ -103,11 +105,13 @@ const shareSection = ref<HTMLElement | null>(null)
 const receiveSection = ref<HTMLElement | null>(null)
 /** Teilen (verschluesselter Link) fuer DIESE Vorlage. */
 function openShare(): void {
+  resetShare()
   mode.value = 'export'; focus.value = 'link'; msg.value = null
   void nextTick(() => shareSection.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
 }
 /** Exportieren (Datei/JSON) fuer DIESE Vorlage. */
 function openExport(): void {
+  resetShare()
   mode.value = 'export'; focus.value = 'file'; msg.value = null
 }
 /** Empfangen (verschluesselter Link) -> neue Vorlage. */
@@ -119,7 +123,7 @@ function openReceive(): void {
 function openImportFile(): void {
   mode.value = 'import'; focus.value = 'file'; msg.value = null
 }
-defineExpose({ openShare, openExport, openReceive, openImportFile, acceptIncoming, loadFile })
+defineExpose({ openShare, openExport, openReceive, openImportFile, acceptIncoming, loadFile, resetShare })
 // Vorlage(n) übernommen: Das Ergebnis meldet das Übernehmen-Fenster; das Blatt „Daten“ hat dann nichts mehr zu zeigen.
 const emit = defineEmits<{ imported: [] }>()
 
@@ -178,6 +182,13 @@ async function copyLink(): Promise<void> {
 const receiveText = ref('')
 const receiveBusy = ref(false)
 const qrScanOpen = ref(false)
+// Jeder Tipp auf „QR-Code scannen“ ist ein neuer Scan (neuer Schlüssel = Overlay neu eingehängt), auch wenn das
+// vorige Overlay noch offen steht, weil der Scanner nie geantwortet hat. Sonst bliebe der Knopf bis zum Neustart stumm.
+const qrScanKey = ref(0)
+function startQrScan(): void {
+  qrScanKey.value++
+  qrScanOpen.value = true
+}
 function onQrDecoded(raw: string): void {
   qrScanOpen.value = false
   receiveText.value = raw
@@ -206,8 +217,9 @@ async function releaseLink(l: OpenedTransfer | null): Promise<void> {
     importText.value = ''
     return
   }
-  // Schon verbraucht (älterer Transfer-Dienst) oder offline: den Inhalt zum späteren „Laden“ zeigen.
-  if (focus.value === 'link') focus.value = 'file'
+  // Schon verbraucht (älterer Transfer-Dienst), ohne Reservierung (Link mit Gültigkeit) oder offline: den Inhalt zum
+  // späteren „Laden“ zeigen, ohne den Empfang auszublenden. Beide Abschnitte, „QR-Code scannen“ bleibt also da.
+  if (focus.value === 'link') focus.value = 'all'
 }
 
 async function receiveViaLink(incoming = false): Promise<void> {
@@ -234,7 +246,7 @@ async function receiveViaLink(incoming = false): Promise<void> {
 
 // Von aussen geoeffnet (angetippter Link / geteilte Datei, useIncomingOpen): gleich abrufen bzw. lesen, das
 // Antippen war die Entscheidung. Importiert wird erst nach „übernehmen“ im ImportChoiceDialog, auch bei einem
-// einzelnen gespeicherten Abschnitt oder Textbaustein. Ein „1× lesen“-Link gilt erst dann als geöffnet.
+// einzelnen Protokollbaustein oder einer einzelnen Textvorlage. Ein „1× lesen“-Link gilt erst dann als geöffnet.
 const incomingBusy = ref(false)
 async function acceptIncoming(): Promise<void> {
   const item = takeIncomingOpen()
@@ -295,11 +307,11 @@ async function runLoad(text: string, incoming: boolean): Promise<void> {
     // Vorlage(n): Name wählen, bei Namensgleichheit überschreiben oder als neue Vorlage - im ImportChoiceDialog
     // Überschrieben wird nur auf ausdrückliche Wahl; Standard ist „als neue Vorlage“.
     msg.value = null
-    if (r.kind === 'bundle') offerCollection(r, done, extras) // auch gespeicherte Abschnitte und Textbausteine
+    if (r.kind === 'bundle') offerCollection(r, done, extras) // auch Protokollbausteine und Textvorlagen
     else offerImport([r.tree], done, extras)
     return
   }
-  // Von aussen gekommen: auch ein einzelner gespeicherter Abschnitt oder Textbaustein erst nach „übernehmen“.
+  // Von aussen gekommen: auch ein einzelner Protokollbaustein oder eine einzelne Textvorlage erst nach „übernehmen“.
   if (incoming) {
     msg.value = null
     offerCollection({ trees: [], blocks: r.kind === 'block' ? [r.tree] : [], snippets: r.kind === 'snippet' ? [r.snippet] : [] }, done, extras)
@@ -341,38 +353,20 @@ const fileInput = ref<HTMLInputElement | null>(null)
     </div>
 
     <div v-if="mode === 'export'" class="flex flex-col gap-2 rounded-lg border border-base-300 p-3">
-      <!-- Auswahl: eine oder mehrere Vorlagen. Mehrere gehen als Sammlung über Datei, Link und QR. -->
+      <!-- Auswahl: erst nur die gewählte Vorlage; mehr über „Mehr mitteilen“. Mehrere gehen als Sammlung über Datei, Link und QR. -->
       <fieldset class="flex min-w-0 flex-col gap-1" data-export-selection>
-        <div class="flex items-center justify-between gap-2">
-          <legend class="text-xs font-semibold text-base-content/75">Welche Vorlagen?</legend>
-          <button v-if="protocols.length > 1" class="btn btn-ghost btn-xs" type="button" @click="toggleAllSelected">
-            {{ allSelected ? 'Nur aktive' : 'Alle' }}
-          </button>
-        </div>
-        <div class="flex max-h-48 flex-col overflow-y-auto rounded border border-base-300">
-          <label v-for="p in protocols" :key="p.id" class="flex min-h-11 cursor-pointer items-center gap-3 border-b border-base-200 px-3 last:border-b-0">
-            <input
-              type="checkbox"
-              class="checkbox checkbox-sm"
-              :checked="selectedIds.includes(p.id)"
-              :data-export-pick="p.id"
-              @change="toggleSelected(p.id, ($event.target as HTMLInputElement).checked)"
-            />
-            <span class="min-w-0 flex-1 truncate text-sm">{{ templateLabel(p) }}</span>
-          </label>
-        </div>
-        <ShareExtrasPick
+        <SharePick
+          :key="shareRound"
+          v-model:template-ids="selectedIds"
           v-model:block-ids="blockIds"
           v-model:snippet-ids="snippetIds"
-          v-model:with-blocks="withBlocks"
-          v-model:with-snippets="withSnippets"
+          :templates="protocols"
           :blocks="blockLib.blocks.value"
           :snippets="bausteine.snippets.value"
         />
-        <p v-if="!selectedCount" class="text-xs text-warning">Mindestens eine Vorlage, einen gespeicherten Abschnitt oder einen Textbaustein wählen.</p>
-        <p v-else-if="selectedCount > 1" class="text-xs text-base-content/75">
+        <p v-if="selectedCount > 1" class="text-xs text-base-content/75">
           {{ describeCollection({ templates: selectedTemplates, blocks: selectedBlocks, snippets: selectedSnippets }) }} gehen zusammen raus.
-          {{ mitExtras ? 'Zum Empfangen braucht die Gegenseite ResQDocs 2.1 oder neuer.' : 'Ältere ResQDocs-Versionen können nur einzelne Vorlagen empfangen.' }}
+          {{ mitExtras ? 'Zum Empfangen braucht die Gegenseite ResQDocs 2.1 oder neuer.' : 'Ältere ResQDocs-Versionen können nur einzelne Einträge empfangen.' }}
         </p>
       </fieldset>
       <div v-if="focus !== 'link'" class="flex flex-col gap-2">
@@ -414,7 +408,7 @@ const fileInput = ref<HTMLInputElement | null>(null)
             <QrCode :value="shareLink.link" :size="180" />
           </div>
           <p class="text-xs text-warning">
-            Der Link ist wie ein Passwort — wer ihn hat, kann die Vorlage öffnen. Er läuft ab und wird dann
+            Der Link ist wie ein Passwort — wer ihn hat, kann den Inhalt öffnen. Er läuft ab und wird dann
             gelöscht; „1× lesen" verfällt nach dem ersten Öffnen.
           </p>
         </div>
@@ -427,7 +421,7 @@ const fileInput = ref<HTMLInputElement | null>(null)
         <span v-if="focus === 'all'" class="text-xs font-semibold text-base-content/75">Importieren — aus Datei</span>
         <button class="btn btn-primary min-h-11 w-full" type="button" :disabled="loadBusy || receiveBusy || incomingBusy" data-import-file @click="fileInput?.click()">Datei auswählen…</button>
         <input ref="fileInput" type="file" accept="application/json,.json" class="sr-only" tabindex="-1" aria-hidden="true" @change="onFile" />
-        <p class="text-xs text-base-content/75">Wird als neue Vorlage importiert — bei gleichem Namen wird gefragt.</p>
+        <p class="text-xs text-base-content/75">Wird neu angelegt — bei gleichem Namen wird gefragt.</p>
         <label class="pt-1 text-xs font-semibold text-base-content/75" for="template-import-text">Oder Text einfügen</label>
         <textarea id="template-import-text" v-model="importText" rows="5" class="textarea textarea-bordered w-full text-xs" placeholder="Inhalt der Datei oder Antwort des KI-Assistenten hier einfügen"></textarea>
         <button class="btn btn-sm min-h-11 self-end" type="button" :disabled="!importText.trim() || loadBusy || receiveBusy || incomingBusy" data-import-paste @click="load(importText)">Weiter</button>
@@ -457,7 +451,7 @@ const fileInput = ref<HTMLInputElement | null>(null)
           class="btn btn-outline btn-sm min-h-11 w-full gap-2"
           type="button"
           :disabled="receiveBusy"
-          @click="qrScanOpen = true"
+          @click="startQrScan"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-5 w-5 shrink-0" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 8.25V6A2.25 2.25 0 0 1 6 3.75h2.25M15.75 3.75H18A2.25 2.25 0 0 1 20.25 6v2.25M20.25 15.75V18A2.25 2.25 0 0 1 18 20.25h-2.25M8.25 20.25H6A2.25 2.25 0 0 1 3.75 18v-2.25" />
@@ -467,18 +461,18 @@ const fileInput = ref<HTMLInputElement | null>(null)
         </button>
       </div>
       <!-- Erfolgskette rueckwaerts: Vorlagen entstehen auch per eigenem LLM auf ai.resqdocs.app. Nur solange es keine
-           Vorlage mit Inhalt gibt, wie die Karte über der Liste (sonst warb der Bildschirm zweimal dafür). -->
+           Protokollvorlage mit Inhalt gibt, wie die Karte über der Liste (sonst warb der Bildschirm zweimal dafür). -->
       <p v-if="ohneEigeneVorlage(protocols)" class="text-xs text-base-content/75">
         Tipp: Auf
         <a draggable="false" :href="aiUrl" target="_blank" rel="noopener" class="link link-primary">ai.resqdocs.app</a>
-        erstellst du Vorlagen mit deinem eigenen KI-Assistenten.
+        erstellst du Protokollvorlagen mit deinem eigenen KI-Assistenten.
       </p>
     </div>
 
     <p v-if="msg" class="text-xs" :class="msg.kind === 'ok' ? 'text-success' : 'text-error'">{{ msg.text }}</p>
 
     <!-- QR-Scanner für den Empfang eines Transfer-Links (Vollbild-Overlay). -->
-    <CodeScanOverlay v-if="qrScanOpen" :profile="QR_PROFILE" @decoded="onQrDecoded($event.text)" @cancel="qrScanOpen = false" />
+    <CodeScanOverlay v-if="qrScanOpen" :key="qrScanKey" :profile="QR_PROFILE" @decoded="onQrDecoded($event.text)" @cancel="qrScanOpen = false" />
 
   </div>
 </template>

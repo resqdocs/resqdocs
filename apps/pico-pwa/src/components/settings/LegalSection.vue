@@ -52,8 +52,8 @@ import TabRef from '@resqdocs/protocol-core-ui/components/TabRef.vue'
         <h4 class="mb-1 text-sm font-semibold">Datenschutz – das Wichtigste</h4>
         <div class="space-y-2 text-sm leading-relaxed text-base-content/90">
           <p>
-            <strong>Lokal:</strong> Vorlagen, gespeicherte Abschnitte, Textbausteine und Einstellungen bleiben auf deinem
-            Gerät. Kein Konto, keine Telemetrie, kein Tracking, keine Werbe-SDKs, keine Crash-Reporter.
+            <strong>Lokal:</strong> Protokollvorlagen, Protokollbausteine, Textvorlagen und Einstellungen bleiben auf deinem
+            Gerät. Kein Konto, keine Telemetrie, kein Tracking, keine Werbe-SDKs, keine automatischen Absturzmeldungen.
           </p>
           <p>
             <strong>Einsatzeingaben:</strong> Was du im <TabRef tab="einsatz" /> einträgst, bleibt auf dem Gerät, geht nur über
@@ -62,11 +62,18 @@ import TabRef from '@resqdocs/protocol-core-ui/components/TabRef.vue'
             Sicherungen der App oder in geteilte Links.
           </p>
           <p>
-            <strong>Verbindungen ins Internet</strong> gibt es nur in vier Fällen: der Blick auf die aktuelle
+            <strong>Verbindungen ins Internet</strong> gibt es nur in fünf Fällen: der Blick auf die aktuelle
             Versionsnummer beim Öffnen der App (abschaltbar unter „App-Einstellungen“), das Teilen per Link – im Gerät
             verschlüsselt, für uns nicht lesbar –, die Cloud-Sicherung in dein eigenes iCloud bzw. Google
-            Drive, die nur läuft, wenn du sie einschaltest, und das Laden deiner eigenen PZN-Bibliothek von einer
-            Adresse, die du selbst eingibst. Eine externe Medikamenten- oder PZN-Datenbank ruft die App nicht ab.
+            Drive, die nur läuft, wenn du sie einschaltest, das Laden deiner eigenen PZN-Bibliothek von einer
+            Adresse, die du selbst eingibst, und ein Fehlerbericht, den du selbst mit „Bericht senden“ abschickst.
+            Eine externe Medikamenten- oder PZN-Datenbank ruft die App nicht ab.
+          </p>
+          <p>
+            <strong>Fehlerberichte:</strong> Ein Bericht geht nur auf deinen Tipp hin raus, im Gerät verschlüsselt, und
+            nur wir können ihn lesen. Vorher zeigt die App unter „Was wird gesendet?“ genau, was übertragen wird. Das
+            Fehlerprotokoll ist standardmäßig aus und bleibt auf dem Gerät, bis du einen Bericht sendest
+            (<TabRef tab="einstellungen" /> → „Fehlerberichte“). Gespeichert wird ein Bericht 90 Tage.
           </p>
           <p>
             <strong>Persönliche PZN-Bibliothek:</strong> Deine PZN-Bibliothek pflegst du selbst; sie liegt
@@ -81,7 +88,7 @@ import TabRef from '@resqdocs/protocol-core-ui/components/TabRef.vue'
             Rechte, Aufsichtsbehörde):
             <a draggable="false" class="link" href="https://resqdocs.app/datenschutz/" target="_blank" rel="noopener">resqdocs.app/datenschutz</a>.
             Lokale Daten kannst du jederzeit löschen (<TabRef tab="einstellungen" /> → „Datenschutz &amp; lokale Daten")
-            oder durch Deinstallation. Stand: Oktober 2026
+            oder durch Deinstallation. Stand: Dezember 2026
           </p>
         </div>
       </div>

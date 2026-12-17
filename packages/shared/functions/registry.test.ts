@@ -486,3 +486,286 @@ test('FUNCTION_KINDS = Registry = feature-versions.json (Gleichstand App/Online-
   assert.deepEqual(FUNCTION_KINDS, Object.keys(REG))
   assert.deepEqual([...fv.functions.map((f) => f.kind)].sort(), [...FUNCTION_KINDS].sort())
 })
+
+test('perrla: vollständiger Text, auffällig ab einem Punkt, Seiten, nicht prüfbar, Akkommodation vorbelegt; Ampel ohne Rot', () => {
+  const def = FUNCTION_REGISTRY.perrla
+  const fill = (rows: object[]): FieldFill => ({ state: 'function', rows }) as FieldFill
+  const normal = { perrlaWeite: 'mittel', perrlaGleich: 'ja', perrlaRund: 'ja', perrlaLicht: 'prompt' }
+  assert.equal(def.label, 'PERRLA')
+  assert.equal(def.singleLine, true)
+  assert.deepEqual(def.lineEnd, { standard: '.', label: 'Zeilenende' })
+  assert.deepEqual(def.createDefaults!(), FUNCTION_REGISTRY.fast4d.createDefaults!())
+  // kein „PERRLA"-Präfix im Body; Akkommodation ohne Angabe = „nicht geprüft"
+  assert.equal(def.renderBody(fill([normal])), 'unauffällig: Pupillen mittelweit, isokor, rund, prompt lichtreagibel. Akkommodation nicht geprüft.')
+  assert.equal(def.renderBody(fill([{ ...normal, perrlaAkko: 'ok' }])), 'unauffällig: Pupillen mittelweit, isokor, rund, prompt lichtreagibel. Akkommodation unauffällig.')
+  assert.equal(
+    def.renderBody(fill([{ perrlaWeite: 'weit', perrlaGleich: 'nein', perrlaGleichSeite: 're', perrlaRund: 'ja', perrlaLicht: 'keine', perrlaLichtSeite: 're', perrlaAkko: 'ng' }])),
+    'auffällig: Pupillen weit, Anisokorie re > li, rund, rechts lichtstarr. Akkommodation nicht geprüft.',
+  )
+  assert.equal(def.renderBody(fill([{ ...normal, perrlaWeite: 'eng', perrlaRund: 'nein', perrlaRundSeite: 'bds', perrlaLicht: 'traege' }])), 'auffällig: Pupillen eng, isokor, beidseits entrundet, träge lichtreagibel. Akkommodation nicht geprüft.')
+  assert.equal(def.renderBody(fill([{ ...normal, perrlaGleich: 'nein' }])), 'auffällig: Pupillen mittelweit, Anisokorie, rund, prompt lichtreagibel. Akkommodation nicht geprüft.')
+  assert.equal(def.renderBody(fill([{ ...normal, perrlaRund: 'na' }])), 'unauffällig: Pupillen mittelweit, isokor, prompt lichtreagibel; nicht prüfbar: Form. Akkommodation nicht geprüft.')
+  assert.equal(def.renderBody(fill([{ ...normal, perrlaAkko: 'auff' }])), 'auffällig: Pupillen mittelweit, isokor, rund, prompt lichtreagibel. Akkommodation auffällig.')
+  assert.equal(def.renderBody(fill([{ perrlaWeite: 'na', perrlaGleich: 'na', perrlaRund: 'na', perrlaLicht: 'na' }])), 'nicht prüfbar.')
+  // Pupillen nicht prüfbar, Akkommodation geprüft (Code-Review 2026-12-08): kein „unauffällig: nicht prüfbar“
+  const allNa = { perrlaWeite: 'na', perrlaGleich: 'na', perrlaRund: 'na', perrlaLicht: 'na' }
+  assert.equal(def.renderBody(fill([{ ...allNa, perrlaAkko: 'ok' }])), 'Pupillen nicht prüfbar. Akkommodation unauffällig.')
+  assert.equal(def.renderBody(fill([{ ...allNa, perrlaAkko: 'auff' }])), 'auffällig: Pupillen nicht prüfbar. Akkommodation auffällig.')
+  // Seite nur bei auffälligem Befund: eine Seite bei „ja"/„prompt" ändert den Text nicht
+  assert.equal(def.renderBody(fill([{ ...normal, perrlaRundSeite: 're', perrlaLichtSeite: 'li' }])), def.renderBody(fill([normal])))
+  // unvollständig bzw. unbekannter Wert -> keine Ausgabe/Daten, kein Wurf
+  const { perrlaLicht: _weg, ...drei } = normal
+  assert.equal(def.renderBody(fill([drei])), '')
+  assert.equal(def.hasData(fill([drei])), false)
+  assert.equal(def.renderBody(fill([{ ...normal, perrlaWeite: '4mm' }])), '')
+  assert.equal(def.hasData(undefined), false)
+  assert.equal(def.hasData(fill([normal])), true)
+  // Zeilenende
+  assert.equal(def.renderBody(fill([normal]), { lineEnd: ' -' }), 'unauffällig: Pupillen mittelweit, isokor, rund, prompt lichtreagibel. Akkommodation nicht geprüft -')
+  // Vorschau im Editor
+  assert.equal(def.renderBody(def.sampleFill!()), 'auffällig: Pupillen weit, Anisokorie re > li, rund, rechts lichtstarr. Akkommodation nicht geprüft.')
+  // Ampel: unauffällig grün, auffällig gelb, nicht alles prüfbar ohne Farbe, nie Rot
+  assert.equal(def.accent!(fill([normal])), 'success')
+  assert.equal(def.accent!(fill([{ ...normal, perrlaLicht: 'keine' }])), 'warning')
+  assert.equal(def.accent!(fill([{ ...normal, perrlaRund: 'na' }])), undefined)
+  assert.equal(def.accent!(fill([drei])), undefined)
+})
+
+// --- Medikationsplan: Zeile „Zusatz“ vor dem Plan (Diabetes, Blutverdünnung) ------------------------------------
+import { zusatzZeile, zusatzTeile, DIABETES_TYPEN, diabetesTypNachAntippen } from './medZusatz.ts'
+
+const PLAN: MedikamenteRow[] = [
+  { name: 'Apixaban', staerke: '5 mg', dosierung: '1-0-1', blutverduennung: 'noak' },
+  { name: 'ASS', staerke: '100 mg', dosierung: '1-0-0', blutverduennung: 'thrombozytenhemmer' },
+  { name: 'Insulin glargin', dosierung: '0-0-0-20 IE', diabetes: 'insulin' },
+  { name: 'Metformin', staerke: '1000 mg', dosierung: '1-0-1', diabetes: 'antidiabetikum' },
+  { name: 'Ibuprofen', staerke: '400 mg', dosierung: 'bei Bedarf' },
+]
+const BEIDE = { zusatzDiabetes: true, zusatzBlutverduennung: true }
+const planFill = (rows: MedikamenteRow[], diabetesTyp?: 'typ1' | 'typ2' | 'andere' | 'gestation'): FieldFill =>
+  diabetesTyp ? { state: 'function', rows, diabetesTyp } : { state: 'function', rows }
+
+test('Zusatz: eigene Zeile VOR dem Plan, Diabetes vor Blutverdünnung, Gruppen mit Wirkstoff', () => {
+  const out = def.renderBody(planFill(PLAN, 'typ2'), BEIDE)
+  const [erste, ...plan] = out.split('\n')
+  assert.equal(erste, 'Zusatz: Diabetes Typ 2, insulinpflichtig; Blutverdünnung: NOAK (Apixaban), Thrombozytenhemmer (ASS)')
+  assert.equal(plan.join('\n'), def.renderBody(planFill(PLAN, 'typ2')), 'der Plan selbst bleibt unverändert')
+})
+
+test('Zusatz: alle Diabetes-Typen, „insulinpflichtig“ nur mit Insulin im Plan', () => {
+  const mitInsulin = PLAN.filter((r) => r.diabetes)
+  const ohneInsulin = PLAN.filter((r) => r.diabetes === 'antidiabetikum')
+  const cfg = { zusatzDiabetes: true }
+  assert.equal(zusatzZeile(mitInsulin, undefined, cfg), 'Zusatz: Diabetes, insulinpflichtig', 'Typ offen ist Standard')
+  assert.equal(zusatzZeile(mitInsulin, 'typ1', cfg), 'Zusatz: Diabetes Typ 1, insulinpflichtig')
+  assert.equal(zusatzZeile(mitInsulin, 'typ2', cfg), 'Zusatz: Diabetes Typ 2, insulinpflichtig')
+  assert.equal(zusatzZeile(mitInsulin, 'andere', cfg), 'Zusatz: Diabetes, andere Form, insulinpflichtig')
+  assert.equal(zusatzZeile(mitInsulin, 'gestation', cfg), 'Zusatz: Gestationsdiabetes, insulinpflichtig')
+  assert.equal(zusatzZeile(mitInsulin, 'offen', cfg), 'Zusatz: Diabetes, insulinpflichtig', '„Typ offen“ gewählt')
+  assert.equal(zusatzZeile(ohneInsulin, 'typ2', cfg), 'Zusatz: Diabetes Typ 2')
+  assert.equal(zusatzZeile(ohneInsulin, 'offen', cfg), 'Zusatz: Diabetes', '„Typ offen“ gewählt bestätigt')
+  assert.deepEqual(DIABETES_TYPEN.map((t) => t.label), ['Typ offen', 'Typ 1', 'Typ 2', 'andere Form', 'Gestationsdiabetes'])
+})
+
+test('Zusatz: Diabetes nur aus anderem Antidiabetikum ist ein Vorschlag, erst ein gewählter Typ bringt ihn in den Text', () => {
+  // SGLT2-Hemmer u. a. werden auch ohne Diabetes verordnet, z. B. bei Herzinsuffizienz (ESC-Leitlinie 2021).
+  const forxiga: MedikamenteRow[] = [{ name: 'Forxiga', staerke: '10 mg', dosierung: '1-0-0', diabetes: 'antidiabetikum' }, { name: 'Eliquis', staerke: '5 mg', dosierung: '1-0-1', blutverduennung: 'noak' }]
+  const cfg = { zusatzDiabetes: true }
+  // vorher: „Zusatz: Diabetes“ ohne jede Wahl
+  assert.equal(zusatzZeile(forxiga, undefined, cfg), '', 'noch kein Typ gewählt: kein Diabetes im Text')
+  assert.equal(zusatzZeile(forxiga, 'unsinn', cfg), '', 'unbekannter Wert zählt nicht als Wahl')
+  assert.equal(zusatzZeile(forxiga, undefined, BEIDE), 'Zusatz: Blutverdünnung: NOAK (Eliquis)', 'Blutverdünnung bleibt')
+  for (const t of DIABETES_TYPEN) assert.equal(zusatzZeile(forxiga, t.value, cfg), `Zusatz: ${t.out}`, t.label)
+  // Für das Label: Vorschlag mit Wortlaut und Herkunft
+  const v = zusatzTeile(forxiga, undefined, cfg).diabetes
+  assert.deepEqual(v, { text: 'Diabetes', wegen: ['Forxiga 10 mg'], insulinpflichtig: false, bestaetigt: false })
+  assert.equal(zusatzTeile(forxiga, 'offen', cfg).diabetes?.bestaetigt, true)
+  // Insulin im Plan: wie bisher ohne Wahl
+  const mitInsulin: MedikamenteRow[] = [...forxiga, { name: 'Insulin glargin', diabetes: 'insulin' }]
+  assert.equal(zusatzTeile(mitInsulin, undefined, cfg).diabetes?.bestaetigt, true)
+  assert.equal(zusatzZeile(mitInsulin, undefined, cfg), 'Zusatz: Diabetes, insulinpflichtig')
+  // Im ganzen Protokolltext
+  const plan = 'Forxiga 10 mg, 1-0-0\nEliquis 5 mg, 1-0-1'
+  assert.equal(def.renderBody(planFill(forxiga), cfg), plan)
+  assert.equal(def.renderBody({ state: 'function', rows: forxiga, diabetesTyp: 'offen' }, cfg), `Zusatz: Diabetes\n${plan}`)
+})
+
+test('Zusatz: erneutes Antippen des gewählten Diabetes-Typs nimmt die Wahl zurück, Ausgabe wie vor der Wahl', () => {
+  // Maintainer-Entscheidung 2026-12-09
+  assert.equal(diabetesTypNachAntippen('', 'typ2'), 'typ2', 'erste Wahl')
+  assert.equal(diabetesTypNachAntippen('typ2', 'typ1'), 'typ1', 'anderer Typ wechselt')
+  assert.equal(diabetesTypNachAntippen('typ2', 'typ2'), '', 'derselbe Typ: zurückgenommen')
+  assert.equal(diabetesTypNachAntippen('offen', 'offen'), '', 'auch „Typ offen“')
+  assert.equal(diabetesTypNachAntippen('typ2', 'unsinn'), '', 'unbekannter Wert ist keine Wahl')
+  const cfg = { zusatzDiabetes: true }
+  // Nur anderes Antidiabetikum: zurück zum Vorschlag „Diabetes ?“, nicht im Protokolltext
+  const forxiga: MedikamenteRow[] = [{ name: 'Forxiga', staerke: '10 mg', dosierung: '1-0-0', diabetes: 'antidiabetikum' }]
+  const gewaehlt = diabetesTypNachAntippen('', 'typ2')
+  assert.equal(zusatzZeile(forxiga, gewaehlt, cfg), 'Zusatz: Diabetes Typ 2')
+  const zurueck = diabetesTypNachAntippen(gewaehlt, 'typ2')
+  assert.equal(zusatzZeile(forxiga, zurueck, cfg), '', 'Vorschlag, kein Diabetes im Text')
+  assert.equal(zusatzTeile(forxiga, zurueck, cfg).diabetes?.bestaetigt, false)
+  assert.equal(def.renderBody({ state: 'function', rows: forxiga }, cfg), 'Forxiga 10 mg, 1-0-0')
+  // Mit Insulin: zurück zu „Diabetes, insulinpflichtig“ ohne Typ
+  const insulin: MedikamenteRow[] = [{ name: 'Insulin glargin', diabetes: 'insulin' }]
+  assert.equal(zusatzZeile(insulin, diabetesTypNachAntippen('typ1', 'typ1'), cfg), 'Zusatz: Diabetes, insulinpflichtig')
+})
+
+test('Zusatz: Blutverdünnung in fester Reihenfolge, mehrere Wirkstoffe je Gruppe, Herkunft mit Stärke', () => {
+  const rows: MedikamenteRow[] = [
+    { name: 'ASS', staerke: '100 mg', blutverduennung: 'thrombozytenhemmer' },
+    { name: 'Phenprocoumon', staerke: '3 mg', blutverduennung: 'vka' },
+    { name: 'Clopidogrel', staerke: '75 mg', blutverduennung: 'thrombozytenhemmer' },
+    { name: 'Rivaroxaban', blutverduennung: 'noak' },
+  ]
+  assert.equal(
+    zusatzZeile(rows, undefined, { zusatzBlutverduennung: true }),
+    'Zusatz: Blutverdünnung: NOAK (Rivaroxaban), Vitamin-K-Antagonist (Phenprocoumon), Thrombozytenhemmer (ASS, Clopidogrel)',
+  )
+  const t = zusatzTeile(PLAN, undefined, BEIDE)
+  assert.deepEqual(t.blutverduennung?.wegen, ['Apixaban 5 mg', 'ASS 100 mg'])
+  assert.deepEqual(t.diabetes?.wegen, ['Insulin glargin', 'Metformin 1000 mg'])
+  assert.equal(t.diabetes?.insulinpflichtig, true)
+})
+
+test('Zusatz: nicht erhoben = weglassen (nichts markiert, Schalter aus, Zeilen ohne Namen)', () => {
+  const unmarkiert = PLAN.map(({ blutverduennung: _b, diabetes: _d, ...r }) => r)
+  assert.equal(zusatzZeile(unmarkiert, 'typ2', BEIDE), '', 'nichts trifft zu: keine Zeile, auch nicht mit Typ')
+  assert.equal(def.renderBody(planFill(unmarkiert, 'typ2'), BEIDE), def.renderBody(planFill(unmarkiert)))
+  // Schalter aus (bestehende Vorlagen): weder Zeile noch Änderung am Plan
+  assert.equal(def.renderBody(planFill(PLAN, 'typ1')), def.renderBody(fill(PLAN.map(({ blutverduennung: _b, diabetes: _d, ...r }) => r))))
+  assert.equal(def.renderBody(planFill(PLAN, 'typ1'), { zusatzDiabetes: false, zusatzBlutverduennung: false }).startsWith('Zusatz'), false)
+  // nur eine Angabe an: nur deren Teil
+  assert.equal(zusatzZeile(PLAN, 'typ1', { zusatzBlutverduennung: true }), 'Zusatz: Blutverdünnung: NOAK (Apixaban), Thrombozytenhemmer (ASS)')
+  assert.equal(zusatzZeile(PLAN, 'typ1', { zusatzDiabetes: true }), 'Zusatz: Diabetes Typ 1, insulinpflichtig')
+  // markierte Zeile ohne Namen zählt nicht (die Ausgabe lässt sie auch weg)
+  assert.equal(zusatzZeile([{ name: '  ', blutverduennung: 'noak' }], undefined, BEIDE), '')
+  assert.equal(def.renderBody(planFill([], 'typ1'), BEIDE), '')
+})
+
+test('Zusatz: unabhängig vom Zeilen-Format, ohne Präfix/Suffix, auch bei „hintereinander“', () => {
+  const rows = PLAN.slice(0, 2)
+  assert.equal(def.renderBody(fill(rows), { ...BEIDE, rowPrefix: '- ', rowSuffix: ';' }), 'Zusatz: Blutverdünnung: NOAK (Apixaban), Thrombozytenhemmer (ASS)\n- Apixaban 5 mg, 1-0-1;\n- ASS 100 mg, 1-0-0;')
+  assert.equal(def.renderBody(fill(rows), { ...BEIDE, rowLayout: 'inline' }), 'Zusatz: Blutverdünnung: NOAK (Apixaban), Thrombozytenhemmer (ASS)\nApixaban 5 mg, 1-0-1; ASS 100 mg, 1-0-0')
+  // die Markierung verändert die Zeile des Medikaments selbst nicht
+  assert.equal(formatMedikament(PLAN[0]), 'Apixaban 5 mg, 1-0-1')
+  assert.equal(medikamentRowHasData({ name: '', blutverduennung: 'noak' }), true, 'eine Wahl ist Nutzerarbeit')
+})
+
+// --- Bezeichnung und Stelle der Zusatz-Zeile (Maintainer 2026-12-08: „CAVE“, vor oder nach dem Plan) -------------
+import { zusatzLabel, zusatzNachDemPlan, ZUSATZ_LABEL_STANDARD } from './medZusatz.ts'
+import { render } from '../render.ts'
+
+test('Zusatz: Bezeichnung leer = „Zusatz“, eigene Bezeichnung einzeilig, Doppelpunkt am Ende entfällt', () => {
+  assert.equal(ZUSATZ_LABEL_STANDARD, 'Zusatz')
+  assert.equal(zusatzLabel(undefined), 'Zusatz')
+  assert.equal(zusatzLabel({ zusatzLabel: '   ' }), 'Zusatz')
+  assert.equal(zusatzLabel({ zusatzLabel: ' CAVE ' }), 'CAVE')
+  assert.equal(zusatzLabel({ zusatzLabel: 'CAVE:' }), 'CAVE')
+  assert.equal(zusatzLabel({ zusatzLabel: 'Achtung\nwichtig' }), 'Achtung wichtig')
+  const cfg = { ...BEIDE, zusatzLabel: 'CAVE' }
+  assert.equal(zusatzZeile(PLAN, 'typ2', cfg), 'CAVE: Diabetes Typ 2, insulinpflichtig; Blutverdünnung: NOAK (Apixaban), Thrombozytenhemmer (ASS)')
+  assert.equal(zusatzZeile(PLAN.map(({ blutverduennung: _b, diabetes: _d, ...r }) => r), 'typ2', cfg), '', 'nicht erhoben = weglassen, auch mit Bezeichnung')
+})
+
+test('Zusatz: Stelle vor (Standard) oder nach dem Plan, mit untereinander/hintereinander und Präfix/Suffix', () => {
+  const rows = PLAN.slice(0, 2)
+  const zeile = 'CAVE: Blutverdünnung: NOAK (Apixaban), Thrombozytenhemmer (ASS)'
+  assert.equal(zusatzNachDemPlan({}), false)
+  assert.equal(zusatzNachDemPlan({ zusatzPosition: 'before' }), false)
+  assert.equal(zusatzNachDemPlan({ zusatzPosition: 'after' }), true)
+  const cfg = { zusatzBlutverduennung: true, zusatzLabel: 'CAVE' }
+  assert.equal(def.renderBody(fill(rows), cfg), `${zeile}\nApixaban 5 mg, 1-0-1\nASS 100 mg, 1-0-0`)
+  assert.equal(def.renderBody(fill(rows), { ...cfg, zusatzPosition: 'after' }), `Apixaban 5 mg, 1-0-1\nASS 100 mg, 1-0-0\n${zeile}`)
+  assert.equal(def.renderBody(fill(rows), { ...cfg, zusatzPosition: 'after', rowPrefix: '- ', rowSuffix: ';' }), `- Apixaban 5 mg, 1-0-1;\n- ASS 100 mg, 1-0-0;\n${zeile}`)
+  assert.equal(def.renderBody(fill(rows), { ...cfg, zusatzPosition: 'after', rowLayout: 'inline' }), `Apixaban 5 mg, 1-0-1; ASS 100 mg, 1-0-0\n${zeile}`)
+  assert.equal(def.renderBody(fill([]), { ...cfg, zusatzPosition: 'after' }), '', 'leerer Plan: keine Zeile')
+  // ohne eingeschaltete Angabe wirken Bezeichnung und Stelle nicht
+  assert.equal(def.renderBody(fill(rows), { zusatzLabel: 'CAVE', zusatzPosition: 'after' }), 'Apixaban 5 mg, 1-0-1\nASS 100 mg, 1-0-0')
+})
+
+test('Zusatz nach dem Plan im ganzen Protokolltext: Titel als eigene Zeile und Titel in der Zeile', () => {
+  const values = { m: { state: 'function' as const, rows: PLAN.slice(0, 1) } }
+  const node = (extra: object) => ({ type: 'container', id: 'r', children: [{ type: 'function', id: 'm', functionKind: 'medikamentenplan', title: 'Medikation', showTitle: true, config: { zusatzBlutverduennung: true, zusatzLabel: 'CAVE', zusatzPosition: 'after' }, ...extra }] })
+  const banner = render(node({ heading: { prefix: '', suffix: '', fill: '', width: 0, fillMode: 'inclusive' } }) as never, values as never)
+  assert.equal(banner, 'Medikation\nApixaban 5 mg, 1-0-1\nCAVE: Blutverdünnung: NOAK (Apixaban)')
+  const inline = render(node({ titleInline: true, heading: { prefix: '', suffix: ': ', fill: '', width: 0, fillMode: 'inclusive' } }) as never, values as never)
+  assert.equal(inline, 'Medikation: Apixaban 5 mg, 1-0-1\nCAVE: Blutverdünnung: NOAK (Apixaban)')
+  const vorher = render({ ...node({ heading: { prefix: '', suffix: '', fill: '', width: 0, fillMode: 'inclusive' } }), children: [{ type: 'function', id: 'm', functionKind: 'medikamentenplan', title: 'Medikation', showTitle: true, heading: { prefix: '', suffix: '', fill: '', width: 0, fillMode: 'inclusive' }, config: { zusatzBlutverduennung: true } }] } as never, values as never)
+  assert.equal(vorher, 'Medikation\nZusatz: Blutverdünnung: NOAK (Apixaban)\nApixaban 5 mg, 1-0-1')
+})
+
+// Die Zusatz-Zeile ist IMMER eine eigene Zeile und gehört nie in einen Satz (Maintainer 2026-12-08): „vor dem Plan“
+// = vor der ganzen Ausgabe der Funktion (auch vor einem Titel in der Zeile), „nach dem Plan“ = danach. In einer
+// Lücke steht nur der Plan, die Zeile vor bzw. nach dem ganzen Lückentext.
+import { renderClozeSentence } from '../render.ts'
+const H_INLINE = { prefix: '', suffix: ': ', fill: '', width: 0, fillMode: 'inclusive' as const }
+const DM_PLAN: MedikamenteRow[] = [
+  { name: 'Metformin', staerke: '500 mg', dosierung: '1-0-1', diabetes: 'antidiabetikum' },
+  { name: 'Eliquis', staerke: '5 mg', dosierung: '1-0-1', blutverduennung: 'noak' },
+]
+const CAVE = 'CAVE: Diabetes Typ 2; Blutverdünnung: NOAK (Eliquis)'
+const cfgCave = (pos: 'before' | 'after') => ({ ...BEIDE, rowLayout: 'inline' as const, zusatzLabel: 'CAVE', zusatzPosition: pos })
+const dmValues = { m: { state: 'function' as const, rows: DM_PLAN, diabetesTyp: 'typ2' as const } }
+
+test('Zusatz in einer Lücke: eigene Zeile vor bzw. nach dem ganzen Lückentext, Folgetext bleibt im Satz', () => {
+  const tree = (pos: 'before' | 'after') => ({
+    type: 'container', id: 'r', title: 'R',
+    children: [
+      { type: 'container', id: 'c', title: 'Satz', cloze: { parts: ['Dauermedikation: ', { gap: 'm' }, ', Allergien: ', { gap: 'al' }, '.'] }, children: [
+        { type: 'function', id: 'm', functionKind: 'medikamentenplan', title: 'Medikation', config: cfgCave(pos) },
+        { type: 'field', id: 'al', title: 'Allergien', default: 'keine bekannt' },
+      ] },
+      { type: 'field', id: 'w', title: 'Weiter', showTitle: true, heading: H_INLINE, default: 'stabil' },
+    ],
+  })
+  const satz = 'Dauermedikation: Metformin 500 mg, 1-0-1; Eliquis 5 mg, 1-0-1, Allergien: keine bekannt.'
+  // vorher: „… 1-0-1\nCAVE: … NOAK (Eliquis), Allergien: keine bekannt.“ (der Folgetext hing an der CAVE-Zeile)
+  assert.equal(render(tree('before') as never, dmValues as never), `${CAVE}\n${satz}\nWeiter: stabil`)
+  assert.equal(render(tree('after') as never, dmValues as never), `${satz}\n${CAVE}\nWeiter: stabil`)
+  // Nicht erhoben = weglassen: ohne Plan keine Zeile
+  for (const pos of ['before', 'after'] as const) assert.ok(!render(tree(pos) as never, {}).includes('CAVE'), pos)
+  // Übernehmen in den eigenen Text: die Zeile kommt mit, als eigene Zeile wie im Protokoll
+  const t = tree('before')
+  assert.equal(renderClozeSentence(t.children[0] as never, dmValues as never, t as never), `${CAVE}\n${satz}`)
+  // Steht dieselbe Funktion zweimal im Text, kommt die Zeile trotzdem nur einmal.
+  const zweimal = tree('after')
+  zweimal.children[0].cloze!.parts.push(' Siehe ', { gap: 'm' }, '.')
+  assert.equal(render(zweimal as never, dmValues as never).split('\n').filter((l) => l === CAVE).length, 1)
+})
+
+test('Zusatz mit Titel in der Zeile, hintereinander und neben anderen Elementen in der Zeile: nie im Satz', () => {
+  const fn = (pos: 'before' | 'after', extra: object = {}) => ({ type: 'function', id: 'm', functionKind: 'medikamentenplan', title: 'Dauermedikation', showTitle: true, titleInline: true, heading: H_INLINE, config: cfgCave(pos), ...extra })
+  const plan = 'Dauermedikation: Metformin 500 mg, 1-0-1; Eliquis 5 mg, 1-0-1'
+  // vorher: „Dauermedikation: CAVE: …\nMetformin …“ (Titel und Plan durch die CAVE-Zeile getrennt)
+  assert.equal(render({ type: 'container', id: 'r', children: [fn('before')] } as never, dmValues as never), `${CAVE}\n${plan}`)
+  assert.equal(render({ type: 'container', id: 'r', children: [fn('after')] } as never, dmValues as never), `${plan}\n${CAVE}`)
+  // In der laufenden Zeile (inline) mit Feldern davor und danach: die Zeile beginnt bzw. beendet eine eigene Zeile.
+  const zeile = (pos: 'before' | 'after') => ({
+    type: 'container', id: 'r', children: [
+      { type: 'field', id: 'a', title: 'AZ', showTitle: true, heading: H_INLINE, default: 'gut' },
+      fn(pos, { inline: true }),
+      { type: 'field', id: 'b', title: 'Allergien', showTitle: true, heading: H_INLINE, default: 'keine', inline: true },
+    ],
+  })
+  assert.equal(render(zeile('before') as never, dmValues as never), `AZ: gut\n${CAVE}\n${plan}, Allergien: keine`)
+  assert.equal(render(zeile('after') as never, dmValues as never), `AZ: gut, ${plan}\n${CAVE}\nAllergien: keine`)
+  // Abschnitt mit Titel in der Zeile um die Funktion: die Zeile steht vor dem Titel des Abschnitts
+  const abschnitt = { type: 'container', id: 'r', children: [{ type: 'container', id: 'k', title: 'Anamnese', showTitle: true, titleInline: true, heading: H_INLINE, children: [fn('before', { showTitle: false })] }] }
+  assert.equal(render(abschnitt as never, dmValues as never), `${CAVE}\nAnamnese: Metformin 500 mg, 1-0-1; Eliquis 5 mg, 1-0-1`)
+})
+
+test('Zusatz: Heparin als eigene Gruppe zwischen Vitamin-K-Antagonist und Thrombozytenhemmer, doppelte Wirkstoffe einmal', () => {
+  const rows: MedikamenteRow[] = [
+    { name: 'ASS', staerke: '100 mg', blutverduennung: 'thrombozytenhemmer' },
+    { name: 'Enoxaparin', staerke: '40 mg', blutverduennung: 'heparin' },
+    { name: 'Fondaparinux', staerke: '2,5 mg', blutverduennung: 'heparin' },
+    { name: 'Enoxaparin', staerke: '40 mg', blutverduennung: 'heparin' },
+    { name: 'Phenprocoumon', blutverduennung: 'vka' },
+    { name: 'Apixaban', blutverduennung: 'noak' },
+  ]
+  assert.equal(
+    zusatzZeile(rows, undefined, { zusatzBlutverduennung: true }),
+    'Zusatz: Blutverdünnung: NOAK (Apixaban), Vitamin-K-Antagonist (Phenprocoumon), Heparin (Enoxaparin, Fondaparinux), Thrombozytenhemmer (ASS)',
+  )
+})

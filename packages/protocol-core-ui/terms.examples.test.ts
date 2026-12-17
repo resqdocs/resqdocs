@@ -45,6 +45,10 @@ const EXPECTED: Record<string, string[]> = {
     headingsOnly(out(root(F('a', 'Puls', '80'), S('b', 'Verlauf', H('# ', ''))))),
   ],
   inline: [out(root(F('a', 'Puls', '80'), F('b', 'RR', '120/80', { inline: true }))), out(root(F('a', 'Puls', '80'), F('b', 'RR', '120/80')))],
+  sectionInline: [
+    out(root(F('a', 'Puls', '80'), { type: 'container', id: 's', inline: true, children: [F('q', undefined, '', { options: ['rhythmisch', 'kräftig'], multiple: true })] }), { q: { state: 'custom', value: '', values: ['rhythmisch', 'kräftig'] } }),
+    out(root(F('a', 'Puls', '80'), { type: 'container', id: 's', children: [F('q', undefined, '', { options: ['rhythmisch', 'kräftig'], multiple: true })] }), { q: { state: 'custom', value: '', values: ['rhythmisch', 'kräftig'] } }),
+  ],
   noSeparatorBefore: [
     out(root(F('a', 'Puls', '80'), F('b', undefined, '/min', { inline: true, noSeparatorBefore: true }))),
     out(root(F('a', 'Puls', '80'), F('b', undefined, '/min', { inline: true }))),
@@ -58,6 +62,10 @@ const EXPECTED: Record<string, string[]> = {
   rowSeparator: [out(list({ rowLayout: 'inline' }), rows), out(list({ rowLayout: 'inline', rowSeparator: ' | ' }), rows)],
   rowPrefix: [out(list({ rowLayout: 'block', rowPrefix: '- ' }), rows)],
   rowSuffix: [out(list({ rowLayout: 'block', rowSuffix: ';' }), rows)],
+  zusatzDiabetes: [out(list({ zusatzDiabetes: true }), { m: { state: 'function', diabetesTyp: 'typ2', rows: [{ name: 'Insulin glargin', dosierung: '0-0-0-20 IE', diabetes: 'insulin' }] } })],
+  zusatzBlutverduennung: [out(list({ zusatzBlutverduennung: true }), { m: { state: 'function', rows: [{ name: 'Apixaban', staerke: '5 mg', dosierung: '1-0-1', blutverduennung: 'noak' }] } })],
+  zusatzLabel: [out(list({ zusatzBlutverduennung: true, zusatzLabel: 'CAVE' }), { m: { state: 'function', rows: [{ name: 'Apixaban', staerke: '5 mg', dosierung: '1-0-1', blutverduennung: 'noak' }] } })],
+  zusatzPosition: [out(list({ zusatzBlutverduennung: true, zusatzPosition: 'after' }), { m: { state: 'function', rows: [{ name: 'Apixaban', staerke: '5 mg', dosierung: '1-0-1', blutverduennung: 'noak' }] } })],
   lineEnd: [
     out(
       root({ type: 'function', id: 'e', functionKind: 'egsys', title: 'EGSYS', showTitle: true, titleInline: true, heading: H('', ' '), config: { lineEnd: ';' } }),

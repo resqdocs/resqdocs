@@ -4,12 +4,27 @@
 
     <application
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
+
+        <!-- Nichts telefoniert ungefragt nach Hause (Prüfung 2026-12-14, Test keinHeimsender.test.ts):
+             - Die WebView lädt keine Diagnosedaten zu Google hoch, auch wenn der Nutzer das geräteweit erlaubt hat.
+             - Emoji2 (kommt mit AppCompat) startet nicht: Es fragte bei jedem Start die Emoji-Schrift bei den
+               Google-Play-Diensten an. Die Oberfläche ist die WebView, die Emoji selbst darstellt. -->
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data android:name="androidx.emoji2.text.EmojiCompatInitializer" tools:node="remove" />
+        </provider>
 
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
@@ -87,6 +102,13 @@
     <!-- ACCESS_WIFI_STATE meldet bei Play implizit WLAN-Hardware als Pflicht. Die App laeuft auch ohne WLAN
          (z. B. Tablet nur mit Mobilfunk, Zielgeraet „Dieses Geraet“), deshalb ausdruecklich nicht verlangt. -->
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
+
+    <!-- Bluetooth zur Bridge (Einstellungen > Bridge > Bluetooth): Suche nur nach der Bridge, ausdruecklich ohne
+         Standort (neverForLocation, ab Android 12). Das Plugin bringt BLUETOOTH_CONNECT mit; seine
+         Standortberechtigungen werden je Build-Typ entfernt (src/debug|release/AndroidManifest.xml).
+         Bluetooth ist keine Pflicht: Geraete ohne Bluetooth nutzen das WLAN. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" tools:targetApi="s" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <!-- Werbe-ID (AD_ID) beim Manifest-Merge hart entfernen: die App nutzt KEINE
          Werbe-ID (keine Ads-/Analytics-/Firebase-SDKs). tools:node="remove" wirft die

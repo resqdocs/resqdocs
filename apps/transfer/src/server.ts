@@ -1,15 +1,29 @@
-// HTTP-Dienst des Vorlagen-Transfers. Drei Endpunkte + Healthcheck, node:http, keine Framework-
-// Dependency. Der Dienst ist KRYPTO-AGNOSTISCH: er nimmt opake Blobs an und gibt sie heraus, ohne je
+// HTTP-Dienst des Vorlagen-Transfers (plus Annahme verschlüsselter Fehlerberichte, siehe reports.ts).
+// node:http, keine Framework-Dependency. Der Dienst ist KRYPTO-AGNOSTISCH: er nimmt opake Blobs an und gibt sie heraus, ohne je
 // Klartext oder Schluessel zu sehen. CORS offen (App via capacitor://, Editor via https), damit die
 // Browser-Clients direkt sprechen koennen. TLS/Rate-Limit terminieren bevorzugt am externen Proxy.
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
-import { isIPv6 } from 'node:net'
+import { isIP, isIPv6 } from 'node:net'
 import { createStore, BlobTooLargeError, StoreFullError, MAX_BLOB_BYTES, DEFAULT_MAX_BLOBS, DEFAULT_MAX_TOTAL_BYTES, type BlobStore } from './store.ts'
 import { createRateLimiter, type RateLimiter } from './rateLimiter.ts'
 import { readFileSync } from 'node:fs'
 import { receiverHtml, goneHtml } from './receiverPage.ts'
 import { parseAppLinksEnv, buildAppleAppSiteAssociation, buildAssetLinks, type AppLinksConfig } from './appLinks.ts'
+import {
+  createReportStore,
+  parseEnvelope,
+  ReportQuotaError,
+  ReportStoreFullError,
+  MAX_REPORT_BODY_BYTES,
+  DEFAULT_REPORTS_PER_DAY,
+  DEFAULT_MAX_REPORT_FILES,
+  DEFAULT_MAX_REPORT_BYTES,
+  DEFAULT_REPORT_RETENTION_DAYS,
+  DEFAULT_REPORTS_MIN_FREE_BYTES,
+  type ReportStore,
+} from './reports.ts'
+import { dirname, join } from 'node:path'
 
 // Sicherheits-Header der Empfaenger-Seite. no-referrer: beim „Im Editor oeffnen" darf weder Pfad noch
 // id an die Editor-Herkunft lecken (das Fragment strippt der Browser ohnehin aus dem Referer). CSP
@@ -40,32 +54,77 @@ const CORS = {
   'Access-Control-Max-Age': '86400',
 }
 
+/** Herkünfte der App-WebView (iOS capacitor://localhost, Android https://localhost, Entwicklung http://localhost).
+ *  Nur sie dürfen aus einem Browser-Kontext Fehlerberichte senden; so kann keine fremde Webseite die Browser ihrer
+ *  Besucher Berichte schicken lassen. Anfragen ohne Origin (kein Browser, z. B. nativer HTTP-Layer) sind erlaubt. */
+export const REPORT_ORIGINS = ['capacitor://localhost', 'https://localhost', 'http://localhost']
+
+function reportCors(req: IncomingMessage): { allowed: boolean; headers: Record<string, string> } {
+  const origin = req.headers.origin
+  const allowed = origin === undefined || REPORT_ORIGINS.includes(origin)
+  return {
+    allowed,
+    headers: {
+      'Access-Control-Allow-Origin': typeof origin === 'string' && allowed ? origin : REPORT_ORIGINS[0],
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
+      Vary: 'Origin',
+    },
+  }
+}
+
 function send(res: ServerResponse, status: number, body?: string | Buffer, headers: Record<string, string> = {}): void {
   res.writeHead(status, { ...CORS, ...headers })
   res.end(body)
 }
 
-/** Body bis MAX lesen; bei Ueberschreitung sofort 413 und Verbindung kappen. */
-function readBody(req: IncomingMessage, res: ServerResponse, max: number): Promise<Buffer | null> {
+/** Was nach einer 413 noch verworfen wird, bevor die Verbindung hart endet (ein normaler Client ist dann fertig). */
+const DRAIN_MAX_BYTES = 8 * 1024 * 1024
+const DRAIN_MAX_MS = 5_000
+
+/**
+ * Body bis MAX lesen. Bei Ueberschreitung sofort 413 mit „Connection: close“, den Rest des Bodys aber noch lesen und
+ * verwerfen: Schliesst der Server die Verbindung, solange ungelesene Daten anstehen, schickt das System ein RST, und
+ * der Client sieht statt der 413 nur einen Verbindungsabbruch (ECONNRESET, in der App „offline“). Hart beendet wird
+ * erst nach DRAIN_MAX_BYTES bzw. DRAIN_MAX_MS (Schutz gegen endlose Bodys; requestTimeout greift ohnehin).
+ */
+function readBody(req: IncomingMessage, res: ServerResponse, max: number, headers: Record<string, string> = {}, tooLarge = 'Blob zu gross.'): Promise<Buffer | null> {
   return new Promise((resolve) => {
-    const chunks: Buffer[] = []
+    let chunks: Buffer[] = []
     let size = 0
     let aborted = false
+    let drained = 0
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const stop = (): void => {
+      if (timer) clearTimeout(timer)
+      timer = null
+    }
     req.on('data', (c: Buffer) => {
-      if (aborted) return
+      if (aborted) {
+        drained += c.length
+        if (drained > DRAIN_MAX_BYTES) {
+          stop()
+          req.destroy()
+        }
+        return
+      }
       size += c.length
       if (size > max) {
         aborted = true
-        send(res, 413, 'Blob zu gross.')
-        req.destroy()
+        chunks = []
+        send(res, 413, tooLarge, { ...headers, Connection: 'close' })
+        timer = setTimeout(() => req.destroy(), DRAIN_MAX_MS)
+        timer.unref?.()
         resolve(null)
         return
       }
       chunks.push(c)
     })
     req.on('end', () => {
+      stop()
       if (!aborted) resolve(Buffer.concat(chunks))
     })
+    req.on('close', stop)
     req.on('error', () => {
       if (!aborted) resolve(null)
     })
@@ -74,9 +133,9 @@ function readBody(req: IncomingMessage, res: ServerResponse, max: number): Promi
 
 /** Rate-Limit-Schluessel = die ECHTE Client-IP. Standard: der Verbindungs-Peer (Socket-Adresse). Hinter dem
  *  Reverse-Proxy ist dieser Peer immer die PROXY-IP -> der Limiter waere global. Damit er wirklich PER-IP
- *  greift, wird — und NUR dann — die vom Proxy angehaengte echte Client-IP (letzter X-Forwarded-For-Eintrag)
- *  genutzt, wenn der Verbindungs-Peer der konfigurierte `trustedProxy` ist. Von JEDEM anderen Peer wird
- *  X-Forwarded-For NIE vertraut (Spoofing-Schutz, CWE-348): dort bleibt es bei der Socket-Adresse. Rein
+ *  greift, wird — und NUR dann — die vom Proxy gesetzte Client-IP aus X-Real-IP genutzt, wenn der
+ *  Verbindungs-Peer der konfigurierte `trustedProxy` ist. Von JEDEM anderen Peer wird X-Real-IP nie
+ *  vertraut, X-Forwarded-For nie gelesen (Spoofing-Schutz, CWE-348): dort bleibt es bei der Socket-Adresse. Rein
  *  fluechtig (rateLimiter-Map, maxKeys-begrenzt), nie persistiert. */
 /** IPv6-Adressen auf ihr /64-Netz kürzen: ein Anschluss hat meist ein ganzes /64, sonst zählte jede Adresse einzeln. */
 export function limitKeyOf(ip: string): string {
@@ -88,19 +147,20 @@ export function limitKeyOf(ip: string): string {
   return full.slice(0, 4).map((x) => x.toLowerCase().replace(/^0+(?=.)/, '')).join(':') + '::/64'
 }
 
+/** Socket-Adresse ohne IPv4-in-IPv6-Präfix (Dual-Stack meldet z. B. "::ffff:192.0.2.10"). */
+function plainPeer(addr: string): string {
+  return addr.startsWith('::ffff:') && addr.includes('.') ? addr.slice(7) : addr
+}
+
 export function clientKey(req: IncomingMessage, trustedProxy?: string | null): string {
-  const peer = req.socket.remoteAddress || 'unknown'
-  if (trustedProxy && peer === trustedProxy) {
-    // Bevorzugt X-Real-IP (der Proxy setzt genau EINE, vom Client nicht beeinflussbare Adresse) — robuster
-    // als das Parsen von X-Forwarded-For, das bei falscher Proxy-Konfig (verbatim durchgereichtes XFF) vom
-    // Client kontrollierbar waere. Fallback: letzter XFF-Hop. Beides nur vom vertrauenswuerdigen Peer.
+  const peer = plainPeer(req.socket.remoteAddress || 'unknown')
+  if (trustedProxy && peer === plainPeer(trustedProxy.trim())) {
+    // NUR X-Real-IP, und nur vom vertrauenswürdigen Proxy: Er setzt genau eine Adresse ($remote_addr) und
+    // überschreibt Client-Werte. X-Forwarded-For wird nie gelesen, weil der Proxy dort vom Client
+    // mitgelieferte Werte anhängt (Gegenprobe des Betreibers). Fehlt X-Real-IP oder ist sie keine IP-Adresse,
+    // zählt die Socket-Adresse.
     const real = req.headers['x-real-ip']
-    if (typeof real === 'string' && real.trim()) return `ip:${limitKeyOf(real.trim())}`
-    const xff = req.headers['x-forwarded-for']
-    if (typeof xff === 'string') {
-      const last = xff.split(',').map((s) => s.trim()).filter(Boolean).pop()
-      if (last) return `xff:${limitKeyOf(last)}`
-    }
+    if (typeof real === 'string' && isIP(real.trim())) return `ip:${limitKeyOf(real.trim())}`
   }
   return `ip:${limitKeyOf(peer)}`
 }
@@ -133,7 +193,7 @@ export interface ServerOptions {
   postLimiter?: RateLimiter | null
   getLimiter?: RateLimiter | null
   deleteLimiter?: RateLimiter | null
-  /** Socket-Adresse des vertrauenswuerdigen Reverse-Proxys; nur von ihm wird X-Forwarded-For geglaubt. */
+  /** Socket-Adresse des vertrauenswürdigen Reverse-Proxys; nur von ihm wird X-Real-IP geglaubt (X-Forwarded-For nie). */
   trustedProxy?: string | null
   /** App-Zuordnung (Universal Links / App Links). Fehlt sie, antworten die .well-known-Pfade mit 404. */
   appLinks?: AppLinksConfig | null
@@ -148,6 +208,10 @@ export interface ServerOptions {
   shortHost?: string
   /** Adresse der langen Links (Standard https://transfer.resqdocs.app); nur solche Ziele nimmt der Kurzlink an. */
   publicBase?: string
+  /** Ablage der Fehlerberichte. Fehlt sie, antwortet POST /v1/report mit 404. */
+  reports?: ReportStore | null
+  /** Fehlerberichte je Anschluss (strenger als das Ablegen von Inhalten). */
+  reportLimiter?: RateLimiter | null
 }
 
 export function createTransferServer(opts: ServerOptions) {
@@ -163,6 +227,7 @@ export function createTransferServer(opts: ServerOptions) {
   const shortLimiter = opts.shortLimiter ?? null
   const shortMissLimiter = opts.shortMissLimiter ?? null
   const shortCreateLimiter = opts.shortCreateLimiter ?? null
+  const reports = opts.reports ?? null
   const receiverPage = receiverHtml(publicBase)
   const gonePage = goneHtml(publicBase)
   /** false = dieser Anschluss ist am Limit (Anfragen insgesamt oder Fehlversuche). */
@@ -180,6 +245,7 @@ export function createTransferServer(opts: ServerOptions) {
     const url = new URL(req.url ?? '/', 'http://localhost')
     const path = url.pathname
 
+    if (method === 'OPTIONS' && path === '/v1/report') return send(res, 204, undefined, reportCors(req).headers)
     if (method === 'OPTIONS') return send(res, 204)
     if (method === 'GET' && path === '/healthz') return send(res, 200, 'ok')
 
@@ -346,6 +412,34 @@ export function createTransferServer(opts: ServerOptions) {
       return send(res, ok ? 204 : 404, ok ? undefined : 'Nicht gefunden.')
     }
 
+    // POST /v1/report — verschlüsselten Fehlerbericht ablegen. Der Dienst prüft nur die Form des Umschlags und
+    // speichert {received, envelope}; keine IP, kein User-Agent. Kein Lese-Endpunkt: abgeholt wird außerhalb.
+    if (method === 'POST' && path === '/v1/report' && reports) {
+      const cors = reportCors(req)
+      if (!cors.allowed) return send(res, 403, 'Herkunft nicht erlaubt.', cors.headers)
+      const type = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase()
+      if (type !== 'application/json') return send(res, 415, 'Nur application/json.', cors.headers)
+      const limiter = opts.reportLimiter ?? null
+      if (limiter && !limiter.allow(clientKey(req, trustedProxy))) return send(res, 429, 'Zu viele Anfragen.', cors.headers)
+      const body = await readBody(req, res, MAX_REPORT_BODY_BYTES, cors.headers, 'Bericht zu gross.')
+      if (body === null) return // 413/Abbruch bereits gesendet
+      let envelope: ReturnType<typeof parseEnvelope> = null
+      try {
+        envelope = parseEnvelope(JSON.parse(body.toString('utf8')))
+      } catch {
+        return send(res, 400, 'Kein JSON.', cors.headers)
+      }
+      if (!envelope) return send(res, 400, 'Kein gültiger Bericht.', cors.headers)
+      try {
+        const id = reports.put(envelope)
+        return send(res, 201, JSON.stringify({ id }), { ...cors.headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+      } catch (err) {
+        if (err instanceof ReportQuotaError) return send(res, 429, 'Heute keine weiteren Berichte möglich.', { ...cors.headers, 'Retry-After': '3600' })
+        if (err instanceof ReportStoreFullError) return send(res, 507, 'Speicher voll — bitte spaeter erneut.', cors.headers)
+        return send(res, 500, 'Serverfehler.', cors.headers)
+      }
+    }
+
     return send(res, 404, 'Unbekannter Endpunkt.')
   })
   // Slowloris/slow-body-Schutz: langsame/haengende Requests hart beenden (readBody hat kein eigenes Timeout,
@@ -374,7 +468,7 @@ if (isMain) {
   const maxTotalBytes = posIntEnv(process.env.TRANSFER_MAX_TOTAL_BYTES, DEFAULT_MAX_TOTAL_BYTES)
   const store = createStore(db, undefined, maxBlobs, maxTotalBytes)
   // PER-IP-Rate-Limit (nicht mehr nur global): der Limiter keyed auf die ECHTE Client-IP — hinter dem
-  // Proxy via letztem X-Forwarded-For, aber NUR wenn der Verbindungs-Peer TRUSTED_PROXY ist (sonst Socket,
+  // Proxy via X-Real-IP, aber NUR wenn der Verbindungs-Peer TRUSTED_PROXY ist (sonst Socket,
   // spoofsicher). So kann ein einzelner Abrufer nicht das Budget aller Nutzer auffressen. Per Env abschaltbar.
   const rl = process.env.RATE_LIMIT !== 'off'
   const trustedProxy = process.env.TRUSTED_PROXY || null
@@ -390,14 +484,25 @@ if (isMain) {
   // RIGOROSES Loeschen abgelaufener Blobs: SOFORT beim Start (falls Links waehrend eines Neustarts abliefen),
   // dann alle 60 s. secure_delete + auto_vacuum entfernen den Inhalt spurlos + geben Seiten sofort ans OS
   // zurueck; wal_checkpoint(TRUNCATE) spuelt zusaetzlich das WAL-Journal, damit dort keine Restspur bleibt.
+  // Fehlerberichte: Dateien unter <Datenverzeichnis>/reports (Standard /data/reports), 90 Tage, höchstens 200 neue
+  // in 24 Stunden, 2000 Dateien und 500 MB insgesamt. Je Anschluss 5 Berichte in 10 Minuten.
+  const reports = createReportStore(process.env.TRANSFER_REPORTS_DIR || join(dirname(dbPath), 'reports'), {
+    perDay: posIntEnv(process.env.TRANSFER_REPORTS_PER_DAY, DEFAULT_REPORTS_PER_DAY),
+    maxFiles: posIntEnv(process.env.TRANSFER_REPORTS_MAX_FILES, DEFAULT_MAX_REPORT_FILES),
+    maxTotalBytes: posIntEnv(process.env.TRANSFER_REPORTS_MAX_BYTES, DEFAULT_MAX_REPORT_BYTES),
+    retentionDays: posIntEnv(process.env.TRANSFER_REPORTS_DAYS, DEFAULT_REPORT_RETENTION_DAYS),
+    minFreeBytes: posIntEnv(process.env.TRANSFER_REPORTS_MIN_FREE_BYTES, DEFAULT_REPORTS_MIN_FREE_BYTES),
+  })
+  const reportLimiter = rl ? createRateLimiter(5, 600_000) : null
   const cleanup = (): void => {
     store.sweep()
     db.exec('PRAGMA wal_checkpoint(TRUNCATE);')
+    reports.sweep()
   }
   cleanup()
   setInterval(cleanup, 60_000).unref()
   const appLinks = parseAppLinksEnv(process.env)
-  const server = createTransferServer({ store, postLimiter, getLimiter, deleteLimiter, shortLimiter, shortMissLimiter, shortCreateLimiter, trustedProxy, appLinks, shortHost: process.env.SHORT_HOST || undefined, publicBase: process.env.PUBLIC_BASE || undefined })
+  const server = createTransferServer({ store, postLimiter, getLimiter, deleteLimiter, shortLimiter, shortMissLimiter, shortCreateLimiter, trustedProxy, appLinks, shortHost: process.env.SHORT_HOST || undefined, publicBase: process.env.PUBLIC_BASE || undefined, reports, reportLimiter })
   // Verbindungs-Obergrenze gegen Speicher-DoS: jede offene Verbindung kann bis zu 512 KB Body puffern.
   // Deckel * 512 KB haelt den Body-Speicher weit unter mem_limit (256m). Der Rate-Limiter zaehlt nur
   // Requests/Minute, nicht Gleichzeitigkeit — deshalb hier zusaetzlich harte Concurrency-Grenze. Am externen

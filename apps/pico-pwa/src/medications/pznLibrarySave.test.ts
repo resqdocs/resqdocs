@@ -55,3 +55,26 @@ test('nichts geändert: kein Schreibzugriff', async () => {
   assert.equal(await savePznEntry(b.lib, '02223945', ' Ibuprofen ', '600 mg'), 'unchanged')
   assert.deepEqual(b.calls, [])
 })
+
+test('Zusatz: unbekannte PZN wird mit Zusatz übernommen, bekannte mit „Änderung speichern“, ohne Angabe bleibt die Bibliothek', async () => {
+  const b = bibliothek()
+  const zusatz: string[] = []
+  b.lib.setZusatz = async (pzn, z) => {
+    zusatz.push(`${pzn} ${JSON.stringify(z)}`)
+    const e = b.entries.get(pzn)!
+    Object.assign(e, z)
+  }
+  // unbekannte PZN: neu, mit Zusatz
+  assert.equal(await savePznEntry(b.lib, '01126111', 'Apixaban', '5 mg', { blutverduennung: 'noak', diabetes: '' }), 'added')
+  assert.equal(b.entries.get('01126111')!.blutverduennung, 'noak')
+  assert.deepEqual(zusatz, ['01126111 {"blutverduennung":"noak"}'], 'nur Abweichendes, „nein“ bei neu = nichts zu schreiben')
+  // bekannte PZN, gleicher Stand: unverändert
+  assert.equal(await savePznEntry(b.lib, '01126111', 'Apixaban', '5 mg', { blutverduennung: 'noak', diabetes: '' }), 'unchanged')
+  // Abweichung: Änderung speichern (auch zurück auf nein)
+  assert.equal(await savePznEntry(b.lib, '01126111', 'Apixaban', '', { blutverduennung: '' }), 'updated')
+  assert.equal(b.entries.get('01126111')!.blutverduennung, '')
+  // Angabe in der Vorlage aus: nichts mitgeschrieben
+  zusatz.length = 0
+  assert.equal(await savePznEntry(b.lib, '01126111', 'Apixaban', ''), 'unchanged')
+  assert.deepEqual(zusatz, [])
+})

@@ -190,7 +190,7 @@ function setKind(value: string): void {
     const options = (base.options ?? []).filter((o) => o !== '')
     const next: Field =
       value === 'text'
-        ? { ...base, options: undefined, multiple: undefined, defaultEmpty: undefined, exclusiveOptions: undefined, multiSeparator: undefined, allowCustom: undefined }
+        ? { ...base, options: undefined, multiple: undefined, defaultEmpty: undefined, exclusiveOptions: undefined, pinnedOptions: undefined, selectionOrder: undefined, multiSeparator: undefined, allowCustom: undefined }
         : {
             ...base,
             options: options.length ? options : base.default ? [base.default] : undefined,
@@ -199,6 +199,8 @@ function setKind(value: string): void {
             defaultEmpty: value === 'multi' ? true : undefined,
             exclusiveOptions: value === 'multi' ? base.exclusiveOptions : undefined,
             multiSeparator: value === 'multi' ? base.multiSeparator : undefined,
+            pinnedOptions: value === 'multi' ? base.pinnedOptions : undefined,
+            selectionOrder: value === 'multi' ? base.selectionOrder : undefined,
           }
     if (value === 'choice') pendingChoice.value = id
     commit(retargetGap(props.node, gap.id, id, next))
@@ -385,13 +387,13 @@ defineExpose({ open, close })
                   <optgroup v-if="functionKinds.length" label="Funktion">
                     <option v-for="f in functionKinds" :key="f.kind" :value="`fn:${f.kind}`">{{ f.label }}</option>
                   </optgroup>
-                  <optgroup v-if="candidates.length" label="Wert von anderer Stelle der Vorlage">
+                  <optgroup v-if="candidates.length" label="Wert von anderer Stelle der Protokollvorlage">
                     <option v-for="c in candidates" :key="c.id" :value="`from:${c.id}`">{{ c.label }}</option>
                   </optgroup>
                 </select>
               </label>
 
-              <p v-if="!current.own" class="text-sm text-base-content/80">Die Lücke zeigt den Wert dieses Elements. Eingestellt wird es dort, wo es in der Vorlage steht.</p>
+              <p v-if="!current.own" class="text-sm text-base-content/80">Die Lücke zeigt den Wert dieses Elements. Eingestellt wird es dort, wo es in der Protokollvorlage steht.</p>
               <template v-else>
                 <label class="block space-y-1">
                   <span class="text-sm font-medium">Name der Lücke</span>
@@ -401,7 +403,7 @@ defineExpose({ open, close })
                 <label v-if="kind === 'choice' || kind === 'multi'" class="block space-y-1">
                   <span class="text-sm font-medium">Antworten, eine je Zeile</span>
                   <textarea class="textarea min-h-28 w-full text-base leading-normal" :value="optionsDraft ?? optionsText" placeholder="wach&#10;somnolent&#10;soporös" data-cloze-editor-options @input="optionsDraft = ($event.target as HTMLTextAreaElement).value" @change="commitOptions" @blur="optionsDraft = null" />
-                  <span v-if="kind === 'choice'" class="block text-sm text-base-content/80">Die erste Antwort ist der Standardwert.</span>
+                  <span v-if="kind === 'choice'" class="block text-sm text-base-content/80">{{ ownField?.defaultEmpty ? 'Startet ohne Auswahl: keine Antwort ist vorausgewählt.' : 'Die erste Antwort ist der Standardwert.' }}</span>
                 </label>
                 <label v-else-if="kind === 'text' && ownField" class="block space-y-1">
                   <span class="text-sm font-medium">Standardwert (optional)</span>

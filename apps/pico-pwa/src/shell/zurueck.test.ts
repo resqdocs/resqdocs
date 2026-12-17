@@ -16,7 +16,7 @@ test('Reihenfolge: Fenster vor Unterseite vor Tab vor System', () => {
   assert.equal(nextBackStep({ window: null, subpage: true, tab: 'einstellungen' }), 'subpage')
   assert.equal(nextBackStep({ window: null, subpage: false, tab: 'einstellungen' }), 'tab')
   assert.equal(nextBackStep({ window: null, subpage: false, tab: 'protokolle' }), 'tab')
-  assert.equal(nextBackStep({ window: null, subpage: false, tab: 'bausteine' }), 'tab')
+  assert.equal(nextBackStep({ window: null, subpage: false, tab: 'einstellungen' }), 'tab')
   assert.equal(nextBackStep({ window: null, subpage: false, tab: 'einsatz' }), 'system')
 })
 
@@ -31,7 +31,6 @@ test('Unterseite: nur die des sichtbaren Tabs, die zuletzt gemeldete zuerst', ()
   const page = (tab: Subpage['tab'], name: string, open: boolean): Subpage => ({ tab, isOpen: () => open, close: () => closed.push(name) })
   const list = [page('einstellungen', 'bridge', true), page('protokolle', 'eigenschaften', true), page('einstellungen', 'zu', false)]
   assert.equal(openSubpage(list, 'einsatz'), null)
-  assert.equal(openSubpage(list, 'bausteine'), null)
   openSubpage(list, 'einstellungen')?.close()
   openSubpage(list, 'protokolle')?.close()
   assert.deepEqual(closed, ['bridge', 'eigenschaften'])
@@ -71,7 +70,8 @@ test('Fenster: gefragt wird die Seite, geschlossen über den eigenen Weg des Fen
 
 test('Unterseiten melden sich an: Einstellungen (Bridge, PZN-Bibliothek, Versionsverlauf) und Vorlagen-Ansichten', () => {
   const settings = code('src/components/settings/SettingsTab.vue')
-  assert.match(settings, /onBeforeUnmount\(registerSubpage\('einstellungen', \(\) => page\.value !== 'overview', \(\) => \{ page\.value = 'overview' \}\)\)/)
+  // Die PZN-Bibliothek geht dabei über ihren eigenen Zurück-Weg (fragt bei ungespeichertem Eintrag rechts nach).
+  assert.match(settings, /onBeforeUnmount\(registerSubpage\('einstellungen', \(\) => page\.value !== 'overview', \(\) => \{\s*if \(page\.value === 'pznLibrary' && pznPage\.value\) pznPage\.value\.requestBack\(\)\s*else page\.value = 'overview'\s*\}\)\)/)
   // Zurück wirkt wie „‹ Einstellungen“: derselbe Zustand, die alte Stelle der Übersicht kommt aus dem Seiten-Watcher.
   assert.match(settings, /@click="page = 'overview'"/)
   const editor = code('src/components/rebuild/EditorView.vue')
@@ -114,6 +114,8 @@ test('jedes Fenster der App und des gemeinsamen Pakets hat einen Schließen-Weg 
 test('gekennzeichnete Schließen-Knöpfe: Einführung, Testhinweis, Versionshinweis, Import, Scanner, Prüf-Blätter', () => {
   const marked: Record<string, RegExp> = {
     'src/components/TabGuide.vue': /data-back-close\s+@click="dismiss"/,
+    // Starthinweis „Neu in 3.0: Bridge koppeln“ (Build 43): Zurück wirkt wie „Später“ bzw. „Verstanden“.
+    'src/components/BridgeSetupHint.vue': /data-back-close data-bridge-setup-hint-later @click="later"/,
     'src/components/TestPhaseScreen.vue': /data-back-close @click="closed = true">Weiter zur App</,
     'src/components/AppUpdateDialog.vue': /data-back-close @click="close">Später</,
     'src/components/ImportChoiceDialog.vue': /data-back-close @click="close">Abbrechen</,

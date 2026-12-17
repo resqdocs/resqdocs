@@ -33,7 +33,7 @@ Beim Implementieren auf echte Lib-Quellen geprüft; drei Plan-Annahmen mussten k
 
 | Komponente | Status | Befund |
 |---|---|---|
-| **arduino-pico Core** `rp2040:rp2040` **6.3.2** | ✅ genutzt | hat Pico-2-W-Board `rpipico2w`, picotool gebündelt |
+| **arduino-pico Core** `rp2040:rp2040` **6.5.0** (vorher 6.3.2) | ✅ genutzt | hat Pico-2-W-Board `rpipico2w`, picotool gebündelt; ab 6.5.0 die BLE-Bibliothek (GATT-Server) für den Bluetooth-Weg, FQBN-Option `ipbtstack=ipv4btcble` |
 | **core-gebündelte `Keyboard` 1.0.3 / `HID_Keyboard` 1.0.4** | ✅ genutzt | liefert `KeyboardLayout_de_DE` + `Keyboard_de_DE.h` (KEY_*_UMLAUT-Makros) |
 | **`KeyboardLayout_de_DE`** | ⚠️ nur ASCII | Layout ist **ASCII-only** (deckt aber AltGr `@ \ { } [ ] \| ~` ab). Umlaute/€/§/°/µ/Akzente **nicht** drin → eigene Unicode-Tabelle in `Typer.cpp` |
 | **cervoise/KeyboardWithLayout** | ❌ verworfen | nur EN/FR; Include-Guard `KEYBOARD_h` + `KeyReport`/`KEY_*` **kollidieren** mit `Keyboard.h` → nicht koexistenzfähig |
@@ -60,7 +60,8 @@ arduino-cli compile --fqbn rp2040:rp2040:rpipico2w \
 # S2-Bridge (produktiv) — Pico 2 W. WICHTIG ab 0.3.0: Flash-Split fuer die
 # OTA-Staging-Partition (Sketch 3 MB / LittleFS 1 MB) + Crypto-Lib (einmalig):
 arduino-cli lib install Crypto    # rweather, Ed25519/SHA256 (MIT)
-arduino-cli compile --fqbn rp2040:rp2040:rpipico2w:flash=4194304_1048576 \
+# Ab dem Bluetooth-Weg zusaetzlich IPv4 + Bluetooth (ipbtstack=ipv4btcble, Core >= 6.5.0):
+arduino-cli compile --fqbn rp2040:rp2040:rpipico2w:flash=4194304_1048576,ipbtstack=ipv4btcble \
   --libraries firmware/bridge/libraries \
   --output-dir firmware/bridge/build/bridge_s2 firmware/bridge/bridge_s2
 

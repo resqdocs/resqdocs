@@ -17,6 +17,8 @@ import {
   sanitizeLabel,
   sanitizeCategory,
   sanitizeNote,
+  sanitizeBlutverduennung,
+  sanitizeDiabetes,
   type PznEntry,
   type PznEntryData,
   type ImportMode,
@@ -24,7 +26,10 @@ import {
 import { toLikePattern, pznDigits, toPrefixPattern } from './pznSuggest.ts'
 
 const TABLE = 'pzn_entries'
-const COLS = 'pzn, wirkstoff, staerke, label, category, note'
+const COLS = 'pzn, wirkstoff, staerke, label, category, note, blutverduennung, diabetes'
+const B_COLS = 'b.pzn, b.wirkstoff, b.staerke, b.label, b.category, b.note, b.blutverduennung, b.diabetes'
+/** Angezeigter Name (Wirkstoff, sonst Bezeichnung) zum Sortieren; Einträge ganz ohne Namen ans Ende. */
+const NAME_ORDER = `CASE WHEN wirkstoff <> '' THEN lower(wirkstoff) WHEN label <> '' THEN lower(label) ELSE char(65533) END`
 
 function toEntry(r: SqlRow): PznEntry {
   return {
@@ -34,6 +39,8 @@ function toEntry(r: SqlRow): PznEntry {
     label: String(r.label ?? ''),
     category: String(r.category ?? ''),
     note: String(r.note ?? ''),
+    blutverduennung: sanitizeBlutverduennung(r.blutverduennung),
+    diabetes: sanitizeDiabetes(r.diabetes),
   }
 }
 
@@ -43,15 +50,40 @@ export interface PznPageOpts {
   dir?: 'asc' | 'desc'
   /** Nur Eintraege OHNE Wirkstaerke (Nachpflege-Arbeitsvorrat). */
   missingStaerke?: boolean
+  /** Nur Eintraege mit Zusatz fuer den Medikationsplan (Filter „Für den Plan markiert“). */
+  marked?: boolean
+  /** Nur Eintraege dieser Kategorie. */
+  category?: string
+  /** Reihenfolge: nach PZN (Standard, kanonisch) oder nach angezeigtem Namen (Wirkstoff, sonst Bezeichnung). */
+  sort?: 'pzn' | 'name'
+}
+
+/** Filter der Liste (ohne Fenster/Reihenfolge). */
+export type PznFilterOpts = Pick<PznPageOpts, 'missingStaerke' | 'marked' | 'category'>
+export type PznSearchOpts = PznFilterOpts & { offset: number; limit: number; sort?: 'pzn' | 'name' }
+
+/** WHERE-Bedingungen der Filter (Spaltennamen mit optionalem Tabellen-Präfix) und ihre Parameter. */
+function filterSql(f: PznFilterOpts, t = ''): { conds: string[]; params: unknown[] } {
+  const conds: string[] = []
+  const params: unknown[] = []
+  if (f.missingStaerke) conds.push(`${t}staerke = ''`)
+  if (f.marked) conds.push(`(${t}blutverduennung <> '' OR ${t}diabetes <> '')`)
+  if (f.category) {
+    conds.push(`${t}category = ?`)
+    params.push(f.category)
+  }
+  return { conds, params }
 }
 
 export interface PznSqliteRepository {
   count(): Promise<number>
   /** Anzahl Eintraege ohne Wirkstaerke (Fortschritts-Zaehler der Nachpflege). */
   countMissingStaerke(): Promise<number>
+  /** Anzahl Eintraege mit Zusatz fuer den Medikationsplan. */
+  countMarked(): Promise<number>
   getEntry(pzn: string): Promise<PznEntry | null>
   page(opts: PznPageOpts): Promise<PznEntry[]>
-  search(query: string, opts: { offset: number; limit: number; missingStaerke?: boolean }): Promise<PznEntry[]>
+  search(query: string, opts: PznSearchOpts): Promise<PznEntry[]>
   /** Typeahead fuer das manuelle Medikamentenfeld: Infix + `*`, Fragmente ab 3 Zeichen. */
   suggest(query: string, limit: number): Promise<PznEntry[]>
   allSorted(): Promise<PznEntry[]>
@@ -61,12 +93,15 @@ export interface PznSqliteRepository {
   setLabel(pzn: string, label: string): Promise<void>
   setCategory(pzn: string, category: string): Promise<void>
   setNote(pzn: string, note: string): Promise<void>
+  /** Zusatz im Medikationsplan setzen; nicht angegeben = unverändert. */
+  setZusatz(pzn: string, z: { blutverduennung?: string; diabetes?: string }): Promise<void>
   remove(pzn: string): Promise<void>
   clear(): Promise<void>
   /**
    * Bulk-Übernahme (Import/Backfill) in gechunkten Transaktionen. `mode` mappt direkt
    * auf SQL: 'overwrite' → INSERT OR REPLACE (Import gewinnt), 'skip' → INSERT OR IGNORE
-   * (Duplikate überspringen). Nicht-importierte Einträge bleiben (kein DELETE).
+   * (Duplikate überspringen). Nicht-importierte Einträge bleiben (kein DELETE). Ein Eintrag OHNE Zusatz-Angabe
+   * (undefined, ältere Datei) lässt bei 'overwrite' die vorhandene Markierung stehen; neu angelegt heißt er „nein“.
    */
   bulkPut(
     entries: PznEntry[],
@@ -90,18 +125,33 @@ function yieldToPaint(): Promise<void> {
   })
 }
 
+/** Zeilen je Abfrage in allSorted. Eine einzige Abfrage über die ganze Bibliothek (Sicherung, ~160.000 Einträge) ließ
+ *  Android abstürzen: Das Plugin baut das Ergebnis als EINE Zeichenkette für die Brücke zur WebView und lief dabei aus
+ *  dem Speicher (OutOfMemoryError in PluginResult.toString, Galaxy S21, 3.0.0 Build 47). Seitenweise nach pzn bleibt
+ *  jede Antwort klein. */
+export const ALL_SORTED_CHUNK = 2000
+
 export function createPznLibrarySqliteRepository(client: SqlClient): PznSqliteRepository {
-  async function pageQuery(offset: number, limit: number, dir: 'asc' | 'desc' = 'asc', missingStaerke = false): Promise<PznEntry[]> {
+  function orderBy(sort: 'pzn' | 'name' = 'pzn', dir: 'asc' | 'desc' = 'asc'): string {
     const ord = dir === 'desc' ? 'DESC' : 'ASC'
-    const where = missingStaerke ? `WHERE staerke = ''` : ''
+    return sort === 'name' ? `ORDER BY ${NAME_ORDER} ${ord}, pzn ${ord}` : `ORDER BY pzn ${ord}`
+  }
+  async function pageQuery(offset: number, limit: number, dir: 'asc' | 'desc' = 'asc', filter: PznFilterOpts = {}, sort: 'pzn' | 'name' = 'pzn'): Promise<PznEntry[]> {
+    const { conds, params } = filterSql(filter)
+    const where = conds.length ? `WHERE ${conds.join(' AND ')}` : ''
     const rows = await client.query(
-      `SELECT ${COLS} FROM ${TABLE} ${where} ORDER BY pzn ${ord} LIMIT ? OFFSET ?`,
-      [limit, offset],
+      `SELECT ${COLS} FROM ${TABLE} ${where} ${orderBy(sort, dir)} LIMIT ? OFFSET ?`,
+      [...params, limit, offset],
     )
     return rows.map(toEntry)
   }
+  async function countWhere(cond: string): Promise<number> {
+    const rows = await client.query(`SELECT COUNT(*) AS n FROM ${TABLE} WHERE ${cond}`)
+    const n = Number(rows[0]?.n ?? 0)
+    return Number.isFinite(n) ? n : 0
+  }
 
-  async function setField(pzn: string, col: 'wirkstoff' | 'staerke' | 'label' | 'category' | 'note', value: string): Promise<void> {
+  async function setField(pzn: string, col: 'wirkstoff' | 'staerke' | 'label' | 'category' | 'note' | 'blutverduennung' | 'diabetes', value: string): Promise<void> {
     const norm = normalizePzn(pzn)
     if (!norm) return
     // Nur vorhandene Zeile ändern (UPDATE ist No-Op, falls die PZN fehlt) — wie setLabel/… in pznLibrary.ts.
@@ -115,10 +165,12 @@ export function createPznLibrarySqliteRepository(client: SqlClient): PznSqliteRe
       return Number.isFinite(n) ? n : 0
     },
 
-    async countMissingStaerke() {
-      const rows = await client.query(`SELECT COUNT(*) AS n FROM ${TABLE} WHERE staerke = ''`)
-      const n = Number(rows[0]?.n ?? 0)
-      return Number.isFinite(n) ? n : 0
+    countMissingStaerke() {
+      return countWhere(`staerke = ''`)
+    },
+
+    countMarked() {
+      return countWhere(`(blutverduennung <> '' OR diabetes <> '')`)
     },
 
     async getEntry(pzn) {
@@ -128,17 +180,20 @@ export function createPznLibrarySqliteRepository(client: SqlClient): PznSqliteRe
       return rows[0] ? toEntry(rows[0]) : null
     },
 
-    page({ offset, limit, dir, missingStaerke }) {
-      return pageQuery(offset, limit, dir, missingStaerke)
+    page({ offset, limit, dir, missingStaerke, marked, category, sort }) {
+      return pageQuery(offset, limit, dir, { missingStaerke, marked, category }, sort)
     },
 
-    async search(query, { offset, limit, missingStaerke }) {
+    async search(query, { offset, limit, missingStaerke, marked, category, sort }) {
       const q = query.trim()
-      if (!q) return pageQuery(offset, limit, 'asc', missingStaerke)
+      const filter = { missingStaerke, marked, category }
+      if (!q) return pageQuery(offset, limit, 'asc', filter, sort)
       const pznNeedle = `%${q}%`
-      // Nachpflege-Filter als zusaetzliche Bedingung in BEIDEN Zweigen (LIKE + FTS-Join).
-      const missing = missingStaerke ? `AND staerke = ''` : ''
-      const missingB = missingStaerke ? `AND b.staerke = ''` : ''
+      // Filter als zusaetzliche Bedingung in BEIDEN Zweigen (LIKE + FTS-Join).
+      const fa = filterSql(filter)
+      const fb = filterSql(filter, 'b.')
+      const missing = fa.conds.map((c) => `AND ${c}`).join(' ')
+      const missingB = fb.conds.map((c) => `AND ${c}`).join(' ')
       // FTS5 über die Textfelder (Wirkstoff/Bezeichnung/Kategorie/Bemerkung): nur
       // alphanumerische Tokens, jeweils als PRÄFIX (Token*) — verhindert FTS-Syntaxfehler
       // bei Sonderzeichen. Die PZN (Ziffern) matcht ein FTS-Präfix nicht mittig, daher
@@ -147,20 +202,21 @@ export function createPznLibrarySqliteRepository(client: SqlClient): PznSqliteRe
       const tokens = q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
       if (tokens.length === 0) {
         const rows = await client.query(
-          `SELECT ${COLS} FROM ${TABLE} WHERE pzn LIKE ? ${missing} ORDER BY pzn ASC LIMIT ? OFFSET ?`,
-          [pznNeedle, limit, offset],
+          `SELECT ${COLS} FROM ${TABLE} WHERE pzn LIKE ? ${missing} ${orderBy(sort)} LIMIT ? OFFSET ?`,
+          [pznNeedle, ...fa.params, limit, offset],
         )
         return rows.map(toEntry)
       }
       const match = tokens.map((t) => `${t}*`).join(' ')
       const rows = await client.query(
-        `SELECT ${COLS} FROM ${TABLE} WHERE pzn LIKE ? ${missing}
+        `SELECT * FROM (
+         SELECT ${COLS} FROM ${TABLE} WHERE pzn LIKE ? ${missing}
          UNION
-         SELECT b.pzn, b.wirkstoff, b.staerke, b.label, b.category, b.note
+         SELECT ${B_COLS}
            FROM pzn_fts f JOIN ${TABLE} b ON b.rowid = f.rowid
            WHERE pzn_fts MATCH ? ${missingB}
-         ORDER BY pzn ASC LIMIT ? OFFSET ?`,
-        [pznNeedle, match, limit, offset],
+         ) ${orderBy(sort)} LIMIT ? OFFSET ?`,
+        [pznNeedle, ...fa.params, match, ...fb.params, limit, offset],
       )
       return rows.map(toEntry)
     },
@@ -178,7 +234,7 @@ export function createPznLibrarySqliteRepository(client: SqlClient): PznSqliteRe
       if (like) {
         // ESCAPE '\' passt zu toLikePattern (escapt \ % _). Trigram beschleunigt das '%frag%'.
         zweige.push(
-          `SELECT b.pzn, b.wirkstoff, b.staerke, b.label, b.category, b.note
+          `SELECT ${B_COLS}
              FROM pzn_tri t JOIN ${TABLE} b ON b.rowid = t.rowid
             WHERE t.wirkstoff LIKE ? ESCAPE '\\' OR t.label LIKE ? ESCAPE '\\'`,
         )
@@ -207,8 +263,15 @@ export function createPznLibrarySqliteRepository(client: SqlClient): PznSqliteRe
     },
 
     async allSorted() {
-      const rows = await client.query(`SELECT ${COLS} FROM ${TABLE} ORDER BY pzn ASC`)
-      return rows.map(toEntry)
+      // Seitenweise nach pzn (Schlüssel statt OFFSET: jede Seite gleich schnell), siehe ALL_SORTED_CHUNK.
+      const out: PznEntry[] = []
+      let after = ''
+      for (;;) {
+        const rows = await client.query(`SELECT ${COLS} FROM ${TABLE} WHERE pzn > ? ORDER BY pzn ASC LIMIT ?`, [after, ALL_SORTED_CHUNK])
+        for (const row of rows) out.push(toEntry(row))
+        if (rows.length < ALL_SORTED_CHUNK) return out
+        after = String(rows[rows.length - 1].pzn)
+      }
     },
 
     async setEntry(pzn, data) {
@@ -219,11 +282,12 @@ export function createPznLibrarySqliteRepository(client: SqlClient): PznSqliteRe
       // stabil. REPLACE würde den DELETE-Trigger ohne recursive_triggers überspringen
       // → stale FTS-Einträge.
       await client.run(
-        `INSERT INTO ${TABLE} (${COLS}) VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO ${TABLE} (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(pzn) DO UPDATE SET
            wirkstoff = excluded.wirkstoff, staerke = excluded.staerke, label = excluded.label,
-           category = excluded.category, note = excluded.note`,
-        [norm, sanitizeWirkstoff(data.wirkstoff), sanitizeStaerke(data.staerke), sanitizeLabel(data.label), sanitizeCategory(data.category), sanitizeNote(data.note)],
+           category = excluded.category, note = excluded.note,
+           blutverduennung = excluded.blutverduennung, diabetes = excluded.diabetes`,
+        [norm, sanitizeWirkstoff(data.wirkstoff), sanitizeStaerke(data.staerke), sanitizeLabel(data.label), sanitizeCategory(data.category), sanitizeNote(data.note), sanitizeBlutverduennung(data.blutverduennung), sanitizeDiabetes(data.diabetes)],
       )
     },
 
@@ -241,6 +305,10 @@ export function createPznLibrarySqliteRepository(client: SqlClient): PznSqliteRe
     },
     setNote(pzn, note) {
       return setField(pzn, 'note', sanitizeNote(note))
+    },
+    async setZusatz(pzn, z) {
+      if (z.blutverduennung !== undefined) await setField(pzn, 'blutverduennung', sanitizeBlutverduennung(z.blutverduennung))
+      if (z.diabetes !== undefined) await setField(pzn, 'diabetes', sanitizeDiabetes(z.diabetes))
     },
 
     async remove(pzn) {
@@ -262,25 +330,34 @@ export function createPznLibrarySqliteRepository(client: SqlClient): PznSqliteRe
       // mode: overwrite = Upsert (ON CONFLICT DO UPDATE, FTS-Trigger-konsistent, Import
       // gewinnt) / skip = INSERT OR IGNORE (Duplikate überspringen). KEIN INSERT OR REPLACE
       // (würde ohne recursive_triggers den DELETE-Trigger überspringen → stale FTS).
-      const sql = mode === 'skip'
-        ? `INSERT OR IGNORE INTO ${TABLE} (${COLS}) VALUES (?, ?, ?, ?, ?, ?)`
-        : `INSERT INTO ${TABLE} (${COLS}) VALUES (?, ?, ?, ?, ?, ?)
+      const base = `INSERT INTO ${TABLE} (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(pzn) DO UPDATE SET
              wirkstoff = excluded.wirkstoff, staerke = excluded.staerke, label = excluded.label,
              category = excluded.category, note = excluded.note`
+      // Zusatz nur überschreiben, wenn die Datei ihn führt; je Feld eigenes Statement (ältere Datei: Feld undefined).
+      const sqlFor = (e: PznEntry): string => {
+        if (mode === 'skip') return `INSERT OR IGNORE INTO ${TABLE} (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        const set = [
+          e.blutverduennung !== undefined ? 'blutverduennung = excluded.blutverduennung' : '',
+          e.diabetes !== undefined ? 'diabetes = excluded.diabetes' : '',
+        ].filter(Boolean)
+        return set.length ? `${base}, ${set.join(', ')}` : base
+      }
       for (let i = 0; i < entries.length; i += chunkSize) {
         const chunk = entries.slice(i, i + chunkSize)
         await client.transaction(async () => {
           for (const e of chunk) {
             const norm = normalizePzn(e.pzn)
             if (!norm) continue
-            await client.run(sql, [
+            await client.run(sqlFor(e), [
               norm,
               sanitizeWirkstoff(e.wirkstoff),
               sanitizeStaerke(e.staerke),
               sanitizeLabel(e.label),
               sanitizeCategory(e.category),
               sanitizeNote(e.note),
+              sanitizeBlutverduennung(e.blutverduennung),
+              sanitizeDiabetes(e.diabetes),
             ])
           }
         })

@@ -40,7 +40,7 @@ test('Hülle füllt den Bildschirm: Kopfzeile, Inhalt, Tab-Leiste untereinander 
 
 test('je Tab ein eigener Scrollbereich, der beim Ausblenden seine Position behält', () => {
   const areas = [...template.matchAll(/<div v-show="activeTab === '(\w+)'" class="([^"]*)" data-tab-scroll="(\w+)">/g)]
-  assert.deepEqual(areas.map((m) => m[1]).sort(), ['bausteine', 'einsatz', 'einstellungen', 'protokolle'])
+  assert.deepEqual(areas.map((m) => m[1]).sort(), ['einsatz', 'einstellungen', 'protokolle'], 'drei Tabs (Maintainer 2026-12-16)')
   for (const [, tab, cls, name] of areas) {
     assert.equal(name, tab)
     assert.match(cls, /\babsolute inset-0\b/, tab)
@@ -105,15 +105,17 @@ test('Tipp-Anzeige steht in der Hülle über der Tab-Leiste und verdeckt keinen 
 })
 
 test('Bridge-Seite: nachgeladener Stand reserviert seinen Platz, Zielgerät-Auswahl nicht abgeschnitten', () => {
-  const t = read('components/settings/BridgeButtonTextSection.vue')
-  const slot = t.match(/<div class="([^"]*)" data-button-text-status>([\s\S]*?)<\/div>/)
-  assert.ok(slot, 'fester Platz für den Stand')
-  assert.match(slot[1], /min-h-\[3\.75rem\]/)
-  assert.doesNotMatch(slot[2].match(/<p[^>]*role="status"[^>]*>/)?.[0] ?? 'fehlt', /v-if/, 'Statuszeile immer da, nicht per v-if')
-  const d = read('components/settings/DeviceSection.vue')
-  const sel = d.match(/<select v-model="os" class="([^"]*)"/)?.[1] ?? ''
-  assert.match(sel, /(^|\s)w-full(\s|$)/, 'am Handy volle Breite')
-  assert.doesNotMatch(sel, /(^|\s)w-32(\s|$)/)
+  // Seit 3.0 steht der Stand des Knopf-Texts als Wert in seiner Zeile unter „Diese Bridge“: Die Zeile hat ihre Höhe
+  // von Anfang an, der Wert erscheint darin (kein v-if), nichts darunter rutscht nach.
+  const t = read('components/settings/bridge/BridgePage.vue')
+  const row = t.slice(t.lastIndexOf('<button', t.indexOf('data-row-button-text')), t.indexOf('</button>', t.indexOf('data-row-button-text')))
+  assert.match(row, /class="flex min-h-14 w-full items-center/, 'feste Mindesthöhe der Zeile')
+  const value = row.match(/<span[^>]*>\{\{ buttonTextValue \}\}<\/span>/)?.[0] ?? 'fehlt'
+  assert.doesNotMatch(value, /v-if/, 'Wert immer da, nicht per v-if')
+  // Zielgerät: Knopfgruppe in voller Breite, gleich breite Spalten, Beschriftung nie abgeschnitten (keine feste Breite).
+  const p = read('components/settings/bridge/BridgeTargetPicker.vue')
+  assert.match(p, /class="grid gap-1\.5" :class="withThisDevice \? 'grid-cols-2' : 'grid-cols-3'"/)
+  assert.doesNotMatch(p, /(^|\s)w-32(\s|$)|truncate/)
 })
 
 test('Einstellungen: Unterseite öffnet oben, „‹ Einstellungen“ kehrt an die alte Stelle zurück', () => {

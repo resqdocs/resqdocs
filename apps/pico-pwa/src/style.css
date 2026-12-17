@@ -130,6 +130,77 @@
   z-index: 4;
 }
 
+/* === Abschnitte im Einsatz: Karte mit Kopfband („C überall“, Maintainer 2026-12-08 nach Vergleich mit Kollegen).
+   Jeder Abschnitt ist eine Karte, sein Kopf sitzt in einem Band (EinsatzSection.vue, Klasse rd-band). Zugeklappt ist
+   der ganze Kasten das Band; aufgeklappt, und bei Abschnitten ohne Aufklappen immer, trennt eine Linie das Band vom
+   Inhalt darunter, danach 10 px Luft. „nicht erhoben“ hat kein Band und bleibt hohl, damit man es sofort erkennt.
+   Das Band trägt die Rundung des Kastens selbst (innen am 1 px breiten Rahmen, wie die Tönung beim Antippen unten):
+   Der Kasten schneidet seinen Inhalt nicht zu, overflow: hidden würde offene Dropdowns abschneiden.
+   Farbe zwischen base-300 und base-100, weil base-200 im dunklen Thema kaum von der Karte abzuheben ist. */
+/* Gleich hoch, ob mit oder ohne Kästchen, aufklappbar oder nicht (Maintainer 2026-12-08: „sonst wirkt es
+   uneinheitlich“): Mindesthöhe = Kästchen (size-7, 1.75rem) + py-3 (2 × 0.75rem) = 52 px, Titel mittig (items-center).
+   Mit Trennlinie unten 1 px mehr, genau wie ein Band mit Kästchen. Die hohlen „nicht erhoben“-Köpfe haben immer ein
+   Kästchen und damit dieselbe Höhe. */
+.rd-band {
+  background-color: color-mix(in oklab, var(--color-base-300) 55%, var(--color-base-100));
+  border-radius: calc(var(--radius-lg) - 1px);
+  min-height: calc(1.75rem + 1.5rem);
+}
+section > .rd-band,
+details[open] > .rd-band {
+  min-height: calc(1.75rem + 1.5rem + 1px);
+  border-bottom: 1px solid var(--color-base-300);
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+  margin-bottom: 10px;
+}
+/* Verschachtelt weniger Seitenabstand (Maintainer 2026-12-08, iPhone: „Platz gewinnen“). Ebene 2 (rd-ebene2) rückt
+   8 px statt 16 px an den Rahmen der äußeren Karte (deren Innenabstand 1rem, also -0.5rem) und hat innen 12 px statt
+   16 px, Band und Inhalt gleich, damit Kästchen im Band und Felder darunter auf einer Linie bleiben. Ebene 1 behält 16 px.
+   Ab Ebene 3 nur das Band (rd-flach): kein eigener Rahmen, keine eigene Fläche, kein Einzug; das Band reicht über die
+   volle Innenbreite der umgebenden Karte (deren Innenabstand 12 px wird mit -0.75rem aufgehoben), der Inhalt hat
+   dieselben 12 px wie Ebene 2. „nicht erhoben“ dort: hohle Zeile, nur Linien oben und unten, so hoch wie das
+   zugeklappte Band (52 px). Rechts (Status, Pfeil) bleibt alles, wie es ist.
+   Ohne @layer, damit es die Abstands-, Rahmen- und Rundungs-Utilities der Karte sicher übersteuert. */
+.rd-ebene2 {
+  margin-inline: -0.5rem;
+}
+/* daisyUI gibt .collapse width: 100%; mit negativem Rand verschöbe sie sich nur. width: auto lässt sie in die Breite
+   wachsen (die Eltern stapeln mit flex-col, also stretch). */
+:is(.rd-ebene2, .rd-flach) {
+  width: auto;
+}
+.rd-flach {
+  margin-inline: -0.75rem;
+  border-inline-width: 0;
+  border-radius: 0;
+  background-color: transparent;
+}
+section:is(.rd-ebene2, .rd-flach) {
+  padding-inline: 0.75rem;
+}
+section:is(.rd-ebene2, .rd-flach) > .rd-band {
+  margin-inline: -0.75rem;
+  padding-left: 0.75rem;
+}
+details:is(.rd-ebene2, .rd-flach) > .collapse-title,
+[data-section-excluded]:is(.rd-ebene2, .rd-flach) > div {
+  padding-left: 0.75rem;
+}
+details:is(.rd-ebene2, .rd-flach) > .collapse-content {
+  padding-inline: 0.75rem;
+}
+.rd-flach:not([data-section-excluded]) {
+  border-block-width: 0;
+}
+.rd-flach[data-section-excluded] > div {
+  padding-block: 11px;
+}
+.rd-flach > .rd-band,
+.collapse.rd-flach > summary:active {
+  border-radius: 0;
+}
+
 /* Mobile-first base: full-height app, comfortable touch defaults.
    App-Hülle (App.vue): das Dokument scrollt nie und federt nicht; gescrollt wird nur im Bereich des aktiven Tabs.
    Damit hängen Kopfzeile und Tab-Leiste nicht mehr an einem Seiten-Scroll, den das System beim Fokus in ein Feld

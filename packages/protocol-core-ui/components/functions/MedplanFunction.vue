@@ -21,11 +21,16 @@ import FunctionFillToggle from '@resqdocs/protocol-core-ui/components/functions/
 import RequiredMark from '@resqdocs/protocol-core-ui/components/RequiredMark.vue'
 import { isRequiredOpen } from '@resqdocs/protocol-core/required'
 import ListSheet from '@resqdocs/protocol-core-ui/components/functions/ListSheet.vue'
-import { libraryOffer, librarySignature, packageScanMessage, planPackageScan, pznKey, type LibraryEntryView, type PackageScanMessage } from '@resqdocs/protocol-core-ui/packageScanResult'
+import { hasOwnName, libraryOffer, librarySignature, packageScanMessage, planPackageScan, pznKey, zusatzDiffers, type LibraryEntryView, type PackageScanMessage, type ZusatzView } from '@resqdocs/protocol-core-ui/packageScanResult'
+import { BLUTVERDUENNUNG_OPTIONS, DIABETES_OPTIONS, isBlutverduennung, isDiabetesMittel, isDiabetesTyp, zusatzTeile } from '@resqdocs/protocol-core/functions/medZusatz'
+import ChoiceChips from '@resqdocs/protocol-core-ui/components/functions/ChoiceChips.vue'
+import ZusatzLabels from '@resqdocs/protocol-core-ui/components/functions/ZusatzLabels.vue'
 
 import { vFitKeyboard } from '../../keyboardInset.ts'
 import { focusWhenAttached } from '@resqdocs/protocol-core-ui/focusAttached'
-const props = defineProps<{ node: FunctionNode }>()
+// inDialog: im Fenster eines Lückentexts (ClozeFillDialog). Von dort führt die Erklärung nicht in die PZN-Bibliothek,
+// das Fenster bliebe sonst über ihr offen (Review Build 52).
+const props = defineProps<{ node: FunctionNode; inDialog?: boolean }>()
 const caseValues = useCaseValues()
 // Wurzel der aktiven Einsatz-Vorlage (Singleton) -> Cross-Funktion-Suche (Arzt an eine Aerzte-Funktion).
 const { einsatzRoot } = useProtocolTree()
@@ -78,6 +83,91 @@ function setEditName(el: unknown): void {
 }
 
 const summary = (r: MedikamenteRow): string => formatMedikament(r) || 'Leeres Medikament'
+
+// --- Zusatz im Medikationsplan (Blutverdünnung, Diabetes) ------------------------------------------------------
+// Nur wenn die Vorlage die Angabe einschaltet (Funktionskonfiguration „Zusatz zum Plan“). Die Markierung je Zeile
+// kommt aus der PZN-Bibliothek (beim Scan, Plan-Scan und Vorschlag übernommen); bei unbekannter PZN oder ohne PZN
+// wählt man sie in der Karte. Der Diabetes-Typ ist die einzige Wahl, über das Label „Diabetes“ (ZusatzLabels.vue); „insulinpflichtig“ folgt aus
+// Insulin im Plan (functions/medZusatz.ts).
+const zeigeBv = computed(() => !!props.node.config?.zusatzBlutverduennung)
+const zeigeDm = computed(() => !!props.node.config?.zusatzDiabetes)
+const BV_CHOICES = [{ value: '', label: 'nein' }, ...BLUTVERDUENNUNG_OPTIONS]
+const DM_CHOICES = [{ value: '', label: 'nein' }, ...DIABETES_OPTIONS]
+const diabetesTyp = computed(() => caseValues.getDiabetesTyp(props.node.id))
+const teile = computed(() => zusatzTeile(rows.value, diabetesTyp.value, props.node.config))
+function setDiabetesTyp(v: string): void {
+  caseValues.setDiabetesTyp(props.node.id, isDiabetesTyp(v) ? v : '')
+}
+/** Der angezeigte Zusatz einer Zeile ('' = nein); nur eingeschaltete Angaben, sonst undefined. */
+function shownZusatz(r: MedikamenteRow): ZusatzView | undefined {
+  if (!zeigeBv.value && !zeigeDm.value) return undefined
+  const z: ZusatzView = {}
+  if (zeigeBv.value) z.blutverduennung = r.blutverduennung ?? ''
+  if (zeigeDm.value) z.diabetes = r.diabetes ?? ''
+  return z
+}
+/** Der an dieser Zeile selbst angetippte Zusatz (Maintainer 2026-12-08: „nur aktiv Gewähltes zählt“), nur
+ *  eingeschaltete Angaben. Nur er wird mit der Bibliothek verglichen und dorthin übertragen: Eine nie berührte Zeile
+ *  (vor dem Update oder vor der Markierung in der Bibliothek angelegt) überschreibt und löscht dort nichts. */
+function chosenZusatz(r: MedikamenteRow): ZusatzView | undefined {
+  const z: ZusatzView = {}
+  if (zeigeBv.value && r.blutverduennungGewaehlt) z.blutverduennung = r.blutverduennung ?? ''
+  if (zeigeDm.value && r.diabetesGewaehlt) z.diabetes = r.diabetes ?? ''
+  return Object.keys(z).length ? z : undefined
+}
+/** Zusatz der Zeile setzen; „nein“ entfernt das Feld (fehlt = nein). Merkt an der Zeile, dass er selbst gewählt
+ *  wurde (übersteht Neustart und Update); dann bietet der Knopf „In die PZN-Bibliothek übernehmen“ an, ihn zu übertragen, wenn er abweicht. */
+function setRowZusatz(i: number, key: 'blutverduennung' | 'diabetes', value: string): void {
+  const r = rows.value[i]
+  if (!r) return
+  const next: MedikamenteRow = { ...r }
+  if (key === 'blutverduennung') {
+    if (isBlutverduennung(value)) next.blutverduennung = value
+    else delete next.blutverduennung
+    next.blutverduennungGewaehlt = true
+  } else {
+    if (isDiabetesMittel(value)) next.diabetes = value
+    else delete next.diabetes
+    next.diabetesGewaehlt = true
+  }
+  caseValues.setRows(props.node.id, rows.value.map((x, j) => (j === i ? next : x)))
+}
+/** Farbiger Punkt an der Zeile (nur eingeschaltete Angaben); der Text ist für Bildschirmleser. */
+function zusatzPunkte(r: MedikamenteRow): { kind: 'bv' | 'dm'; text: string }[] {
+  const out: { kind: 'bv' | 'dm'; text: string }[] = []
+  if (zeigeBv.value && r.blutverduennung) out.push({ kind: 'bv', text: `Blutverdünnung: ${BLUTVERDUENNUNG_OPTIONS.find((o) => o.value === r.blutverduennung)?.label ?? ''}` })
+  if (zeigeDm.value && r.diabetes) out.push({ kind: 'dm', text: `Diabetes: ${r.diabetes === 'insulin' ? 'Insulin' : 'anderes Antidiabetikum'}` })
+  return out
+}
+/** Hinweis unter den Zusatz-Feldern der Karte: woher der Zusatz kommt und was zu tun ist. Der Knopf hat keinen
+ *  sichtbaren Text (Kasten mit Pfeil nach unten); der Hinweis nennt deshalb, was er tut, im Wortlaut seines aria-label
+ *  („… in die PZN-Bibliothek übernehmen“, „Änderung … in der PZN-Bibliothek speichern“), und beschreibt nicht das
+ *  Symbol. Die Erklärzeile unter dem Namen zeigt das Symbol dazu. */
+function zusatzHint(r: MedikamenteRow): { text: string; warn: boolean } | null {
+  if (!shownZusatz(r)) return null
+  const key = pznKey(r.pzn)
+  if (!key) return { text: 'Ohne PZN: gilt nur für diesen Einsatz.', warn: false }
+  if (!medplanScan?.libraryEntry) return null
+  const entry = libEntries.value.get(key)
+  if (entry === undefined) return null
+  const state = libraryState(r)
+  if (state === 'done') return null // „In der PZN-Bibliothek gespeichert.“ steht schon da
+  if (entry === null) {
+    // Ohne eigenen Namen (Platzhalter „PZN …“) gibt es den Knopf noch nicht: erst den Namen (Maintainer 2026-12-08).
+    if (!hasOwnName(r.name)) return { text: 'PZN unbekannt. Namen eintragen, dann in die PZN-Bibliothek übernehmen.', warn: true }
+    return { text: 'PZN unbekannt. Zusatz wählen und in die PZN-Bibliothek übernehmen.', warn: true }
+  }
+  if (zusatzDiffers(entry, shownZusatz(r))) {
+    return { text: state === 'update' ? 'Abweichend von der PZN-Bibliothek. Änderung in der PZN-Bibliothek speichern.' : 'Abweichend von der PZN-Bibliothek.', warn: true }
+  }
+  // Eintrag ohne Zusatz: nicht „nichts zu wählen“ (Rückmeldung 2026-12-16, Apixaban stand ohne NOAK in der Bibliothek),
+  // sondern sagen, dass dort nichts eingetragen ist und wie man es nachholt.
+  const ohne = [zeigeBv.value && !entry.blutverduennung ? 'Blutverdünnung' : '', zeigeDm.value && !entry.diabetes ? 'Diabetes' : ''].filter(Boolean)
+  if (ohne.length === (zeigeBv.value ? 1 : 0) + (zeigeDm.value ? 1 : 0)) {
+    return { text: `In der PZN-Bibliothek ohne ${ohne.join(' und ')}. Trifft etwas zu, hier wählen und in die PZN-Bibliothek übernehmen.`, warn: false }
+  }
+  return { text: 'Aus der PZN-Bibliothek. Nichts zu wählen.', warn: false }
+}
 
 function setRow(i: number, patch: Partial<MedikamenteRow>): void {
   caseValues.setRows(
@@ -157,10 +247,15 @@ function closeEdit(): void {
 const sheetOpen = ref(false)
 const opener = ref<HTMLButtonElement | null>(null)
 /** Text der Zeile: die Einträge so, wie sie im Protokolltext stehen (dieselbe Quelle wie der Renderer). */
-const ergebnis = computed(() => FUNCTION_REGISTRY[props.node.functionKind]?.renderBody(caseValues.get(props.node.id), props.node.config) ?? '')
+// Ohne Zusatz-Zeile: die steht nur im Protokolltext; hier darunter als Label-Zeile (Maintainer 2026-12-08).
+const ergebnis = computed(() => FUNCTION_REGISTRY[props.node.functionKind]?.renderBody(caseValues.get(props.node.id), { ...props.node.config, zusatzDiabetes: false, zusatzBlutverduennung: false }) ?? '')
 const standardText = computed(() => (props.node.default ?? '').trim())
-function openSheet(): void {
+/** Öffnet das Fenster; false, wenn die Person aus der Erklärung in die PZN-Bibliothek gegangen ist. */
+async function openSheet(): Promise<boolean> {
+  // Mit Zusatz zum Plan: beim ersten Mal vorher die Erklärung (App), nie über dem offenen Fenster.
+  if ((zeigeBv.value || zeigeDm.value) && medplanScan?.zusatzIntro && (await medplanScan.zusatzIntro({ canLeave: !props.inDialog })) === 'library') return false
   sheetOpen.value = true
+  return true
 }
 function closeSheet(): void {
   closeEdit()
@@ -174,9 +269,8 @@ function closeSheet(): void {
 // „zwei Buttons untereinander“). „＋ Medikament“ öffnet das Fenster gleich mit einem neuen Eintrag, „Scannen“ die
 // Auswahl Packung/Plan ohne Umweg. Mit dem ersten Eintrag verschwinden sie, dann öffnet die Zeile das Fenster.
 const leer = computed(() => !rows.value.some(medikamentRowHasData))
-function startAdd(): void {
-  openSheet()
-  addRow()
+async function startAdd(): Promise<void> {
+  if (await openSheet()) addRow()
 }
 function addRow(): void {
   const cleaned = rows.value.filter(medikamentRowHasData) // nur WIRKLICH leere Zeilen aufraeumen (Eingaben nie stumm verwerfen)
@@ -191,12 +285,16 @@ function addRow(): void {
 
 // --- Packung-Scan: EINE Zeile, direkt anhaengen (bewusst kompakt, kein Auto-Open) ---
 const pkgScanOpen = ref(false)
+// Jeder Tipp auf den Scan-Knopf ist ein neuer Scan (neuer Schlüssel = Overlay neu eingehängt), auch wenn das vorige
+// Overlay noch offen steht, weil der Scanner nie geantwortet hat.
+const pkgScanKey = ref(0)
 const pkgScanMsg = ref<PackageScanMessage | null>(null)
 /** PZN, die schon in der Liste stehen (achtstellig): Mit dem Schalter „Mehrere Packungen“ im Kamerabild bleibt die
  *  Kamera offen und meldet sie als schon vorhanden. */
 const knownPzn = computed(() => rows.value.map((r) => pznKey(r.pzn)).filter((k): k is string => k !== null))
 function startPackageScan(): void {
   pkgScanMsg.value = null
+  pkgScanKey.value++
   pkgScanOpen.value = true
 }
 /** Eine oder mehrere gelesene Packungen in die Liste übernehmen. Jede PZN steht höchstens einmal dort: Was schon
@@ -221,8 +319,12 @@ function onPackageDecoded(p: unknown): Promise<void> {
 // --- Eigene PZN-Bibliothek: einen Eintrag der Liste aufnehmen oder ändern -------------------------------------
 // Nach einem Packungs-Scan mit unbekannter PZN steht in der Zeile nur „PZN …“. Trägt man in der Karte den Namen
 // ein, bietet sie an, die PZN mit diesem Namen in die eigene Bibliothek zu übernehmen (dasselbe Symbol wie im
-// Prüf-Fenster nach dem Plan-Scan). Kennt die Bibliothek die PZN schon, bietet sie das Speichern nur an, wenn man
-// Name oder Stärke selbst geändert hat. Die PZN bleibt im Hintergrund an der Zeile. Genau eine PZN je Tipp.
+// Prüf-Fenster nach dem Plan-Scan). Kennt die Bibliothek die PZN schon, bietet sie das Speichern an, wenn man Name
+// oder Stärke selbst geändert hat oder der an der Zeile selbst angetippte Zusatz vom Eintrag abweicht (Maintainer
+// 2026-12-08: für jede Zeile mit PZN, gescannt, aus dem Plan-Scan, aus einem Vorschlag oder von Hand; nur aktiv
+// Gewähltes zählt, chosenZusatz). Gespeichert wird nur, was abweicht: ohne eigene Änderung an Name oder Stärke nur der
+// gewählte Zusatz; ein nie berührter Zusatz bleibt in der Bibliothek, wie er ist. Die PZN bleibt im Hintergrund an der
+// Zeile. Genau eine PZN je Tipp.
 const libEntries = ref<Map<string, LibraryEntryView | null>>(new Map()) // nachgeschlagen: Eintrag oder null (unbekannt)
 const libEdited = ref<Set<string>>(new Set()) // Name oder Stärke in dieser Sitzung selbst geändert
 const libSaved = ref<Map<string, string>>(new Map()) // zuletzt gespeicherter Stand je PZN (für den Haken)
@@ -232,7 +334,8 @@ async function checkLibrary(pzn: string | undefined): Promise<void> {
   const e = await medplanScan.libraryEntry(pzn)
   libEntries.value = new Map(libEntries.value).set(key, e)
 }
-watch(editingIndex, (i) => void checkLibrary(i === null ? undefined : rows.value[i]?.pzn), { immediate: true })
+// Nachschlagen, sobald eine Karte offen ist, und erneut, wenn sich ihre PZN ändert (Vorschlag gewählt).
+watch(() => (editingIndex.value === null ? undefined : rows.value[editingIndex.value]?.pzn), (pzn) => void checkLibrary(pzn), { immediate: true })
 function markLibraryEdit(i: number): void {
   const key = pznKey(rows.value[i]?.pzn)
   if (key && !libEdited.value.has(key)) libEdited.value = new Set([...libEdited.value, key])
@@ -241,21 +344,27 @@ function markLibraryEdit(i: number): void {
 function libraryState(r: MedikamenteRow): 'add' | 'update' | 'done' | null {
   const key = pznKey(r.pzn)
   if (!key || !medplanScan?.saveToLibrary) return null
-  if (libSaved.value.get(key) === librarySignature(r.name, r.staerke)) return 'done'
-  return libraryOffer({ entry: libEntries.value.get(key), name: r.name, staerke: r.staerke, edited: libEdited.value.has(key) })
+  if (libSaved.value.get(key) === librarySignature(r.name, r.staerke, shownZusatz(r))) return 'done'
+  return libraryOffer({ entry: libEntries.value.get(key), name: r.name, staerke: r.staerke, zusatz: chosenZusatz(r), edited: libEdited.value.has(key) })
 }
 async function saveToLibrary(i: number): Promise<void> {
   const r = rows.value[i]
   const key = pznKey(r?.pzn)
   const state = r ? libraryState(r) : null
   if (!r?.pzn || !key || !medplanScan?.saveToLibrary || (state !== 'add' && state !== 'update')) return
-  const name = r.name.trim()
-  const result = await medplanScan.saveToLibrary(r.pzn, name, r.staerke)
+  const vorher = libEntries.value.get(key)
+  // Neu: Name und Stärke der Zeile. Vorhanden: Name und Stärke nur, wenn selbst geändert; sonst bleibt der Eintrag dort,
+  // wie er ist, und nur der abweichende Zusatz wird übertragen.
+  const ownNameStaerke = !vorher || libEdited.value.has(key)
+  const name = ownNameStaerke || !vorher ? r.name.trim() : vorher.name
+  const staerke = ownNameStaerke ? r.staerke : undefined
+  // Neu: der angezeigte Zusatz (wie bisher). Vorhanden: nur der selbst gewählte; Nicht-Berührtes bleibt dort, wie es ist.
+  const zusatz = vorher ? chosenZusatz(r) : shownZusatz(r)
+  const result = await medplanScan.saveToLibrary(r.pzn, name, staerke, zusatz)
   if (result === 'invalid') return
   // Stand der Bibliothek nachführen: Der Haken gilt für genau diesen Stand, eine weitere Änderung bietet wieder an.
-  const vorher = libEntries.value.get(key)
-  libEntries.value = new Map(libEntries.value).set(key, { name, staerke: (r.staerke ?? '').trim() || vorher?.staerke || '' })
-  libSaved.value = new Map(libSaved.value).set(key, librarySignature(r.name, r.staerke))
+  libEntries.value = new Map(libEntries.value).set(key, { ...vorher, ...zusatz, name, staerke: (staerke ?? '').trim() || vorher?.staerke || '' })
+  libSaved.value = new Map(libSaved.value).set(key, librarySignature(r.name, r.staerke, shownZusatz(r)))
 }
 
 // --- Typeahead: das manuelle Namensfeld sucht in der PZN-Bibliothek --------------------------------
@@ -317,8 +426,19 @@ function onNameInput(i: number, value: string): void {
 
 function chooseSuggestion(i: number, e: MedicationSuggestion): void {
   const name = e.wirkstoff || e.label
-  // Name + PZN sofort; die Staerke nur auf Rueckfrage (und nur, wenn sie nicht ohnehin im Namen steckt).
-  setRow(i, { name, pzn: e.pzn })
+  // Name + PZN sofort; die Staerke nur auf Rueckfrage (und nur, wenn sie nicht ohnehin im Namen steckt). Der Zusatz
+  // (Blutverdünnung/Diabetes) kommt wie beim Scan aus der Bibliothek; ohne Angabe dort fällt eine alte Wahl weg.
+  const r = rows.value[i]
+  if (r) {
+    const next: MedikamenteRow = { ...r, name, pzn: e.pzn }
+    delete next.blutverduennung
+    delete next.diabetes
+    delete next.blutverduennungGewaehlt // anderes Medikament: eine frühere eigene Wahl gilt nicht mehr
+    delete next.diabetesGewaehlt
+    if (isBlutverduennung(e.blutverduennung)) next.blutverduennung = e.blutverduennung
+    if (isDiabetesMittel(e.diabetes)) next.diabetes = e.diabetes
+    caseValues.setRows(props.node.id, rows.value.map((x, j) => (j === i ? next : x)))
+  }
   closeSuggest()
   const staerke = staerkeOhneDuplikat(name, e.staerke)
   pendingStaerke.value = staerke ? { row: i, value: staerke } : null
@@ -370,10 +490,12 @@ function pickScan(kind: 'package' | 'plan'): void {
 
 <template>
   <div class="flex flex-col space-y-2" :data-required-open="node.required && isOpen ? '' : undefined">
-    <div class="flex items-center gap-2">
+    <!-- flex-wrap: Auf kleinen Handys (320/360 px) rutscht „Zurücksetzen“ in die nächste Zeile, statt aus der Karte zu ragen
+         und den Einsatz seitlich verschiebbar zu machen (Prüfung kleine Bildschirme, Build 53). -->
+    <div class="flex flex-wrap items-center gap-x-2">
       <!-- Tri-State (Slice 2): ✓ erhoben / − nicht erhoben; bei − entfaellt die Funktion in der Ausgabe. -->
       <FunctionFillToggle :node="node" />
-      <span class="text-sm font-semibold">{{ label }}<RequiredMark v-if="node.required" :open="isOpen" /></span>
+      <span class="min-w-0 text-sm font-semibold">{{ label }}<RequiredMark v-if="node.required" :open="isOpen" /></span>
       <span v-if="!excluded && !custom && filledCount" class="badge badge-neutral badge-sm">{{ filledCount }}</span>
       <!-- „Alle zurücksetzen" oben+unten. Sekundär-destruktiv (ghost+error, nie Primary) + Rückfrage. -->
       <button v-if="!excluded && !custom && rows.length" type="button" class="btn btn-ghost btn-sm ml-auto min-h-11 text-error" :aria-label="`Alle zurücksetzen: ${label}`" @click="requestRemoveAll">Alle zurücksetzen</button>
@@ -413,6 +535,8 @@ function pickScan(kind: 'package' | 'plan'): void {
       <span v-else class="min-w-0 flex-1 truncate text-sm italic text-base-content/75">Noch nichts erfasst — antippen zum Eingeben</span>
       <span class="shrink-0 text-base-content/75" aria-hidden="true">✎</span>
     </button>
+    <!-- Unter der Liste: Zusatz als kompakte Label-Zeile, nur mit Einträgen und eingeschalteter Angabe. -->
+    <ZusatzLabels v-if="!leer" :teile="teile" :zeige-bv="zeigeBv" :zeige-dm="zeigeDm" :diabetes-typ="diabetesTyp" @update:diabetes-typ="setDiabetesTyp" />
     <!-- Leere Liste: Knöpfe untereinander direkt unter der Zeile (auch auf kleinen Handys und bei großer Schrift). -->
     <div v-if="leer" class="flex flex-col space-y-2" data-list-empty-actions>
       <button type="button" class="btn btn-sm h-auto min-h-11 w-full gap-2 whitespace-normal py-2 leading-tight btn-primary" data-list-empty-add @click="startAdd"><span aria-hidden="true">＋</span> Medikament</button>
@@ -423,6 +547,9 @@ function pickScan(kind: 'package' | 'plan'): void {
     </div>
 
     <ListSheet v-if="sheetOpen" :title="label" @close="closeSheet">
+    <!-- Zusatz als kompakte Label-Zeile oben im Fenster (Maintainer 2026-12-08: kein großer Block, wenig Raum). Oben
+         statt unter der Liste: bei langen Listen bleibt sie ohne Scrollen sichtbar, die Liste darunter beginnt gleich. -->
+    <ZusatzLabels v-if="!leer" :teile="teile" :zeige-bv="zeigeBv" :zeige-dm="zeigeDm" :diabetes-typ="diabetesTyp" @update:diabetes-typ="setDiabetesTyp" />
     <template v-for="(r, i) in rows" :key="i">
       <!-- READ: kompakte Summary-Zeile (Antippen -> bearbeiten) -->
       <button
@@ -433,6 +560,8 @@ function pickScan(kind: 'package' | 'plan'): void {
         :aria-label="`Medikament ${i + 1}: ${summary(r)} — bearbeiten`"
         @click="openEdit(i)"
       >
+        <!-- Betroffene Medikamente nur mit farbigem Punkt (rot Blutverdünnung, blau Diabetes); die Art steht in der Karte. -->
+        <span v-for="d in zusatzPunkte(r)" :key="d.kind" class="h-2 w-2 shrink-0 rounded-full" :class="d.kind === 'bv' ? 'bg-error' : 'bg-info'" :data-zusatz-punkt="d.kind"><span class="sr-only">{{ d.text }}</span></span>
         <span class="min-w-0 flex-1 truncate text-sm">{{ summary(r) }}</span>
         <span class="shrink-0 text-base-content/75" aria-hidden="true">✎</span>
       </button>
@@ -503,6 +632,12 @@ function pickScan(kind: 'package' | 'plan'): void {
           <input class="input input-sm w-28 shrink-0 text-center font-mono" :value="r.dosierung ?? ''" placeholder="1-0-1-0" aria-label="Dosierung" @input="setRow(i, { dosierung: ($event.target as HTMLInputElement).value })" />
         </div>
         <input class="input input-sm w-full" :value="r.kommentar ?? ''" placeholder="Hinweis (z. B. nüchtern)" aria-label="Hinweis" @input="setRow(i, { kommentar: ($event.target as HTMLInputElement).value })" />
+        <!-- Zusatz im Medikationsplan: nur eingeschaltete Angaben, anklickbar (keine Auswahlliste). -->
+        <div v-if="zeigeBv || zeigeDm" class="space-y-2 pt-1" data-zusatz-fields>
+          <ChoiceChips v-if="zeigeBv" label="Blutverdünnung" :options="BV_CHOICES" :model-value="r.blutverduennung ?? ''" @update:model-value="setRowZusatz(i, 'blutverduennung', $event)" />
+          <ChoiceChips v-if="zeigeDm" label="Diabetes" :options="DM_CHOICES" :model-value="r.diabetes ?? ''" @update:model-value="setRowZusatz(i, 'diabetes', $event)" />
+          <p v-if="zusatzHint(r)" class="text-xs" :class="zusatzHint(r)!.warn ? 'text-warning' : 'text-base-content/75'" data-zusatz-hint>{{ zusatzHint(r)!.text }}</p>
+        </div>
       </div>
     </template>
 
@@ -569,7 +704,7 @@ function pickScan(kind: 'package' | 'plan'): void {
     <!-- Teleport an body: das Vollbild-Overlay (fixed inset-0) wuerde sonst von einem transformierten/
          backdrop-blur-Vorfahren des Einsatz-Shells auf den Inhaltsbereich eingesperrt. -->
     <Teleport v-if="pkgScanOpen && medplanScan" to="body">
-      <component :is="medplanScan.packageScanner" :known="knownPzn" @decoded="onPackageDecoded" @decoded-many="onPackagesDecoded" @cancel="pkgScanOpen = false" />
+      <component :is="medplanScan.packageScanner" :key="pkgScanKey" :known="knownPzn" @decoded="onPackageDecoded" @decoded-many="onPackagesDecoded" @cancel="pkgScanOpen = false" />
     </Teleport>
 
     <!-- BMP-Plan-Scan + Review (teleportet sich selbst) -->

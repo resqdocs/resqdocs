@@ -6,7 +6,7 @@
 import type { Node } from '@resqdocs/protocol-core/model'
 
 /** Anzeigename einer Vorlage ohne Titel. */
-export const UNTITLED_TEMPLATE = 'Unbenannte Vorlage'
+export const UNTITLED_TEMPLATE = 'Unbenannte Protokollvorlage'
 
 /** Name einer Vorlage für Listen, Überschriften und Meldungen. */
 export function templateLabel(template: { title?: string } | null | undefined): string {

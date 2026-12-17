@@ -3,6 +3,7 @@
 // Protokolle, Bausteine oder Patientendaten. Frei von Capacitor → pur testbar.
 import { DEFAULT_SETTINGS, type AppSettings, type KeyValueAdapter, type SettingsRepository } from './types.ts'
 import { SCANNER_MODES, type ScannerMode } from '../medplan/scannerMode.ts'
+import { normalizeScanZoomMap } from '../medplan/scanZoom.ts'
 import { normalizeHapticsLevel } from '../shell/hapticsRules.ts'
 
 export const SETTINGS_KEY = 'app.settings'
@@ -19,6 +20,10 @@ function sanitize(s: Partial<AppSettings> | null | undefined): AppSettings {
     privacyNoticeAccepted: s?.privacyNoticeAccepted === true,
     // nur http(s)-URLs; sonst Default (keine Patientendaten/Secrets erlaubt).
     picoBaseUrl: typeof url === 'string' && /^https?:\/\//.test(url) ? url : DEFAULT_SETTINGS.picoBaseUrl,
+    // Nur „ble“ ist eine bewusste Wahl; alles andere (auch Bestandsnutzer ohne Wert) bleibt beim WLAN.
+    bridgeTransport: s?.bridgeTransport === 'ble' ? 'ble' : 'wlan',
+    bleDeviceId: typeof s?.bleDeviceId === 'string' && s.bleDeviceId.length <= 64 ? s.bleDeviceId : null,
+    bleDeviceName: typeof s?.bleDeviceName === 'string' ? s.bleDeviceName.slice(0, 40) : '',
     // Es gibt nur noch das Design „resqdocs“. Ein gespeichertes „classic“ (frühere Auswahl, alte Sicherung)
     // wird damit beim Laden umgestellt; hell/dunkel/System bleibt, wie es gewählt war.
     themeFamily: DEFAULT_SETTINGS.themeFamily,
@@ -37,6 +42,8 @@ function sanitize(s: Partial<AppSettings> | null | undefined): AppSettings {
     scannerMode: SCANNER_MODES.includes(s?.scannerMode as ScannerMode)
       ? (s!.scannerMode as ScannerMode) : DEFAULT_SETTINGS.scannerMode,
     scannerDiagnostics: s?.scannerDiagnostics === true,
+    // Gemerkter Scanner-Zoom je Scan-Art: alte Stände ohne Feld und Unbrauchbares -> leer (Start-Zoom wie bisher).
+    scannerZoom: normalizeScanZoomMap(s?.scannerZoom),
     // TTL des temporaeren Einsatzentwurfs: nur 1–5 ganze Stunden, sonst Default 3.
     caseDraftTtlHours: Number.isFinite(Number(s?.caseDraftTtlHours))
       ? Math.max(1, Math.min(5, Math.round(Number(s?.caseDraftTtlHours))))
@@ -51,6 +58,11 @@ function sanitize(s: Partial<AppSettings> | null | undefined): AppSettings {
     hapticsLevel: normalizeHapticsLevel(s?.hapticsLevel),
     // Suchfeld langer Auswahllisten: nur „oben“ ist eine bewusste Abweichung, alles andere gilt als Standard „unten“.
     optionSearchPosition: s?.optionSearchPosition === 'top' ? 'top' : 'bottom',
+    // Fehlerprotokoll: nur ein bewusstes true schaltet ein (alte Stände und Unbekanntes: aus). Die zweite Stufe gilt nur
+    // zusammen mit der ersten. Aufbewahrung nur aus der Auswahl, sonst Standard 7 Tage.
+    diagLog: s?.diagLog === true,
+    diagLogExtended: s?.diagLog === true && s?.diagLogExtended === true,
+    diagRetentionDays: [1, 3, 7, 30].includes(Number(s?.diagRetentionDays)) ? Number(s?.diagRetentionDays) : DEFAULT_SETTINGS.diagRetentionDays,
   }
 }
 

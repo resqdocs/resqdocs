@@ -66,7 +66,7 @@ export function createMemoryLibraryRepository(
       return snippets.filter(isValidLibrarySnippet).map((s) => structuredClone(s))
     },
     async saveSnippet(snippet) {
-      if (!isValidLibrarySnippet(snippet)) throw new Error('Textbaustein ungültig — nicht gespeichert.')
+      if (!isValidLibrarySnippet(snippet)) throw new Error('Textvorlage ungültig — nicht gespeichert.')
       upsert(snippets, stamp(snippets, snippet))
     },
     async deleteSnippet(snippetId) {

@@ -39,7 +39,7 @@ export function createLibraryRepositoryOnClient(
     async saveProtocol(protocol) {
       const res = assertValidProtocolDraft(protocol)
       if (!res.valid) {
-        throw new Error(`Speichern abgelehnt — ungültige Vorlage: ${res.errors.join('; ')}`)
+        throw new Error(`Speichern abgelehnt — ungültige Protokollvorlage: ${res.errors.join('; ')}`)
       }
       // created_at erhalten, falls der Datensatz bereits existiert.
       const existing = await client.query('SELECT created_at FROM library_protocols WHERE id = ?', [protocol.id])
@@ -122,7 +122,7 @@ export function createLibraryRepositoryOnClient(
       return out
     },
     async saveSnippet(entry) {
-      if (!isValidLibrarySnippet(entry)) throw new Error('Textbaustein ungültig — nicht gespeichert.')
+      if (!isValidLibrarySnippet(entry)) throw new Error('Textvorlage ungültig — nicht gespeichert.')
       const existing = await client.query('SELECT created_at FROM library_snippets WHERE id = ?', [entry.id])
       const createdAt = (existing[0]?.created_at as string | undefined) ?? entry.createdAt ?? now()
       await client.run(

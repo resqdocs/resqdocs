@@ -113,7 +113,8 @@ werden).
   dem Kreator/`library`.
 - **`number`-Variable:** leeres Feld → `undefined`; Validierung/Bereich offen.
 - **`text`-Punkt editierbar?** derzeit fix; ob Einsatz-Override sinnvoll ist, mit dem Kreator klären.
-- **Bottom-Tabs-IA (S4):** umgesetzt als 4 Tabs (Einsatz · Protokolle · Bausteine · Einstellungen,
+- **Bottom-Tabs-IA (S4):** heute 3 Tabs (Einsatz · Vorlagen · Einstellungen; Protokollvorlagen, Protokollbausteine
+  und Textvorlagen als Gruppen im Tab Vorlagen, 2026-12-16). Ursprünglich umgesetzt als 4 Tabs (Einsatz · Protokolle · Bausteine · Einstellungen,
   DaisyUI `dock`). Diese Runtime-Ansicht ist der **Einsatz**-Tab; **Protokolle** ist die Kreator-Shell
   (`docs/protocol-creator-mvp.md`); **Bausteine** und **Einstellungen**
   (App-Einstellungen, Gerät/Pico, Datenschutz/Reset, Info/Hilfe, Open Source) sind umgesetzt. Der

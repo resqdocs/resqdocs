@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createStore } from './store.ts'
 import { createTransferServer, clientKey, limitKeyOf } from './server.ts'
 import { createRateLimiter } from './rateLimiter.ts'
-import { RECEIVER_CORE } from './receiverPage.ts'
+import { RECEIVER_CORE, receiverHtml } from './receiverPage.ts'
 import { encryptTransfer, decryptTransfer } from '../../../packages/shared/transferCrypto.ts'
 
 // Beispiel-Fingerabdruck (32 Byte, kein echtes Zertifikat).
@@ -152,19 +152,23 @@ test('POST: Speicher voll (Cap) -> 507', async () => {
   }
 })
 
-test('clientKey: nur der vertrauenswürdige Proxy darf X-Forwarded-For/X-Real-IP setzen (spoofsicher, Per-IP)', () => {
+test('clientKey: nur X-Real-IP und nur vom vertrauenswürdigen Proxy (X-Forwarded-For nie, spoofsicher)', () => {
   const mk = (peer: string, h: Record<string, string> = {}) =>
     ({ socket: { remoteAddress: peer }, headers: h }) as unknown as Parameters<typeof clientKey>[0]
-  // Peer == trustedProxy -> echte Client-IP = LETZTER XFF-Hop
-  assert.equal(clientKey(mk('192.0.2.9', { 'x-forwarded-for': '203.0.113.4' }), '192.0.2.9'), 'xff:203.0.113.4')
-  assert.equal(clientKey(mk('192.0.2.9', { 'x-forwarded-for': '203.0.113.9, 203.0.113.4' }), '192.0.2.9'), 'xff:203.0.113.4')
-  // X-Real-IP hat VORRANG vor XFF (robuster, vom Proxy gesetzt) — nur vom trusted Peer
+  // Peer == trustedProxy -> X-Real-IP (vom Proxy gesetzt) zählt
+  assert.equal(clientKey(mk('192.0.2.9', { 'x-real-ip': '198.51.100.7' }), '192.0.2.9'), 'ip:198.51.100.7')
+  // Dual-Stack: Peer als IPv4-in-IPv6 gemeldet
+  assert.equal(clientKey(mk('::ffff:192.0.2.9', { 'x-real-ip': '198.51.100.7' }), '192.0.2.9'), 'ip:198.51.100.7')
+  // X-Forwarded-For wird NIE gelesen, auch nicht vom Proxy (kann Client-Werte enthalten)
+  assert.equal(clientKey(mk('192.0.2.9', { 'x-forwarded-for': '203.0.113.4' }), '192.0.2.9'), 'ip:192.0.2.9')
   assert.equal(clientKey(mk('192.0.2.9', { 'x-real-ip': '198.51.100.7', 'x-forwarded-for': '203.0.113.4' }), '192.0.2.9'), 'ip:198.51.100.7')
-  // Untrusted Peer -> weder XFF noch X-Real-IP geglaubt (Spoofing-Schutz) -> Socket
-  assert.equal(clientKey(mk('198.51.100.5', { 'x-real-ip': '198.51.100.7', 'x-forwarded-for': '203.0.113.4' }), '192.0.2.9'), 'ip:198.51.100.5')
+  // X-Real-IP ohne gültige Adresse -> Socket
+  assert.equal(clientKey(mk('192.0.2.9', { 'x-real-ip': 'kaputt, 1.2.3.4' }), '192.0.2.9'), 'ip:192.0.2.9')
+  // Untrusted Peer -> X-Real-IP nicht geglaubt (Spoofing-Schutz) -> Socket
+  assert.equal(clientKey(mk('198.51.100.5', { 'x-real-ip': '198.51.100.7' }), '192.0.2.9'), 'ip:198.51.100.5')
   // kein trustedProxy -> immer Socket
-  assert.equal(clientKey(mk('198.51.100.5', { 'x-forwarded-for': '203.0.113.4' }), null), 'ip:198.51.100.5')
-  // trusted Peer aber keine Proxy-Header -> Socket
+  assert.equal(clientKey(mk('198.51.100.5', { 'x-real-ip': '203.0.113.4' }), null), 'ip:198.51.100.5')
+  // trusted Peer aber kein Header -> Socket
   assert.equal(clientKey(mk('192.0.2.9'), '192.0.2.9'), 'ip:192.0.2.9')
 })
 
@@ -192,7 +196,7 @@ test('Empfänger-Seite: GET / liefert die Seite (kein 404 für Browser-Öffner),
     assert.equal(r.headers.get('x-frame-options'), 'DENY')
     assert.equal(r.headers.get('referrer-policy'), 'no-referrer')
     const html = await r.text()
-    assert.match(html, /Vorlage empfangen/)
+    assert.match(html, /Inhalt empfangen/)
     assert.match(html, /\/v1\/blob\//) // Abruf nur auf den id-Pfad, nie mit Schlüssel
     assert.match(html, /resqdocs:\/\/receive/) // Übergabe an die App über das eigene Schema
     const head = await fetch(`${base}/`, { method: 'HEAD' })
@@ -204,7 +208,7 @@ test('Empfänger-Seite: GET / liefert die Seite (kein 404 für Browser-Öffner),
 test('Link-Vorschau: Empfangsseite trägt allgemeine Open-Graph-Angaben, Bild liegt beim Dienst', async () => {
   await withServer(async (base) => {
     const html = await (await fetch(`${base}/`)).text()
-    assert.match(html, /<meta property="og:title" content="Vorlage für ResQDocs empfangen" \/>/)
+    assert.match(html, /<meta property="og:title" content="Inhalt für ResQDocs empfangen" \/>/)
     assert.match(html, /<meta property="og:description" content="[^"]+" \/>/)
     assert.match(html, /<meta property="og:image" content="https:\/\/transfer\.resqdocs\.app\/og-transfer\.png" \/>/)
     assert.match(html, /<meta name="twitter:card" content="summary_large_image" \/>/)
@@ -314,6 +318,36 @@ test('Empfangsseite: der Editor-Kanal aus dem Link wählt nur aus der festen Lis
   for (const bad of ['?e=', '?e=xyz', '?e=https://evil.example', '?e=constructor', '?e=__proto__', '?e=toString', '?e=DEV', '?other=dev']) {
     assert.equal(core.editorFor(bad).url, prod, bad)
   }
+})
+
+test('Empfangsseite: „Im Online-Editor öffnen“ übergibt den Inhalt nur an den selbst geöffneten Editor', () => {
+  // Regression: Der Knopf öffnete einen leeren Editor (window.open mit noopener, ohne Inhalt); die Vorlage kam nie an.
+  type Ev = { origin: string; source: unknown; data: unknown }
+  const core = (eval(RECEIVER_CORE) as () => { editorHandoff(ev: Ev, win: unknown, url: string, text: string): { type: string; text: string } | null })()
+  const url = 'https://editor.resqdocs.app'
+  const win = {}
+  const ready = { type: 'resqdocs-editor-ready' }
+  assert.deepEqual(core.editorHandoff({ origin: url, source: win, data: ready }, win, url, '{"a":1}'), { type: 'resqdocs-transfer-content', text: '{"a":1}' })
+  // Fremde Adresse, fremdes Fenster, kein geöffneter Editor, falsche Nachricht, kein Inhalt: keine Antwort.
+  assert.equal(core.editorHandoff({ origin: 'https://evil.example', source: win, data: ready }, win, url, 'x'), null)
+  assert.equal(core.editorHandoff({ origin: 'https://editor.dev.resqdocs.app', source: win, data: ready }, win, url, 'x'), null)
+  assert.equal(core.editorHandoff({ origin: url, source: {}, data: ready }, win, url, 'x'), null)
+  assert.equal(core.editorHandoff({ origin: url, source: win, data: ready }, null, url, 'x'), null)
+  assert.equal(core.editorHandoff({ origin: url, source: win, data: { type: 'anderes' } }, win, url, 'x'), null)
+  assert.equal(core.editorHandoff({ origin: url, source: win, data: ready }, win, url, ''), null)
+  // Die ausgelieferte Seite öffnet den Editor mit der Übergabe-Marke und ohne noopener (sonst kann er sich nicht melden).
+  const html = receiverHtml('https://transfer.resqdocs.app')
+  assert.match(html, /window\.open\(EDITOR_URL \+ '\/#empfang', '_blank'\)/)
+  assert.doesNotMatch(html, /window\.open\([^)]*noopener/)
+})
+
+test('Empfangsseite: ein Import-Weg für alle drei Arten, Dateinamen mit den Begriffen der App', () => {
+  const html = receiverHtml('https://transfer.resqdocs.app')
+  // „Aus Datei importieren…“ in der Gruppe Protokollvorlagen nimmt Protokollvorlagen, Protokollbausteine und Textvorlagen an.
+  assert.ok(html.includes('Tab „Vorlagen“ → Gruppe „Protokollvorlagen“ → „Aus Datei importieren…“ (nimmt alle drei Arten an)'))
+  assert.doesNotMatch(html, /Gruppe „' \+ k\.group/)
+  for (const slug of ['protokollvorlage', 'protokollbaustein', 'textvorlage']) assert.ok(html.includes(`slug: '${slug}'`), slug)
+  assert.doesNotMatch(html, /slug: '(vorlage|baustein|textbaustein)'/)
 })
 
 test('Smoke: der Dienst startet als eigener Prozess mit DEFAULT-Config und antwortet auf /healthz', async () => {
