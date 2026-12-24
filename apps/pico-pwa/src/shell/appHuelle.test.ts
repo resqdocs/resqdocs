@@ -65,9 +65,9 @@ test('Tab-Wechsel blendet weich ein: nur Deckkraft, etwa 150 ms, nicht bei „Be
   assert.doesNotMatch(css.replace(rule[0], ''), /\[data-tab-scroll\][^{]*\{[^}]*(animation|transition|transform)/, 'sonst keine Bewegung am Tab-Bereich')
   // Der Wechsel selbst bleibt sofort: v-show am Bereich, keine <Transition>, die den alten Tab stehen ließe.
   assert.doesNotMatch(template, /<Transition|<transition/)
-  // Derselbe Tab noch einmal: kein neues Einblenden (der Bereich wird nicht aus- und eingeblendet). Eine Unterseite
-  // mit Titelzeile schließt sich, sonst geht es nur nach oben.
-  assert.match(app, /if \(activeTab\.value === tab\) \{\s*if \(pageHeader\.value\) pageHeader\.value\.close\(\)\s*else scrollTabToTop\(tab\)\s*return\s*\}\s*activeTab\.value = tab/)
+  // Derselbe Tab noch einmal: kein neues Einblenden (der Bereich wird nicht aus- und eingeblendet). Ein Tipp geht nur
+  // nach oben, ein Doppeltipp schließt die Unterseiten (Maintainer 2026-12-17).
+  assert.match(app, /if \(activeTab\.value === tab\) \{[\s\S]*?\} else scrollTabToTop\(tab\)\s*return\s*\}\s*lastTabTap = \{ tab: '', at: 0 \}\s*activeTab\.value = tab/)
 })
 
 test('kein Fenster-Scroll mehr in der App: alles läuft über den Bereich des Tabs', () => {
@@ -80,8 +80,12 @@ test('kein Fenster-Scroll mehr in der App: alles läuft über den Bereich des Ta
   }
   assert.deepEqual(bad, [])
   assert.match(read('shell/tabScroll.ts'), /\[\$\{TAB_SCROLL_ATTR\}="\$\{tab\}"\]/)
-  // Erneutes Antippen des aktiven Tabs bringt dessen Bereich nach oben (außer eine Unterseite mit Titelzeile ist offen).
-  assert.match(app, /if \(activeTab\.value === tab\) \{\s*if \(pageHeader\.value\) pageHeader\.value\.close\(\)\s*else scrollTabToTop\(tab\)/)
+  // Erneutes Antippen des aktiven Tabs (Maintainer 2026-12-17): ein Tipp nur nach oben, ein Doppeltipp schließt alle
+  // Unterseiten des Tabs (z. B. PZN-Bibliothek) und führt zu seiner Startseite.
+  assert.match(app, /const DOUBLE_TAP_MS = 400/)
+  assert.match(app, /if \(activeTab\.value === tab\) \{[\s\S]*?const double = [\s\S]*?if \(double\) \{[\s\S]*?closeSubpages\(tab\)[\s\S]*?\} else scrollTabToTop\(tab\)/)
+  assert.doesNotMatch(app, /pageHeader\.value\.close\(\)/)
+  assert.match(read('shell/back.ts'), /export function closeSubpages\(tab: BackTab\): boolean/)
 })
 
 test('klebende Umschalter hängen am Tab-Bereich, ohne feste Annahme über die Höhe der Kopfzeile', () => {

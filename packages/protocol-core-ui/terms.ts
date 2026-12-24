@@ -240,7 +240,7 @@ export const INFO = {
   },
   collapsible: {
     title: 'Einklappbar',
-    text: 'Der Abschnitt lässt sich im {einsatz} zuklappen, damit die Ansicht übersichtlich bleibt. Am Protokolltext ändert das nichts. Liegt er in einem Abschnitt, der schon einklappbar ist, klappt er mit diesem zusammen ein. Einen eigenen Schalter gibt es dann nicht, damit keine Klappbox in einer Klappbox entsteht.',
+    text: 'Der Abschnitt lässt sich im {einsatz} zuklappen, damit die Ansicht übersichtlich bleibt. Am Protokolltext ändert das nichts. Auch ein Abschnitt in einem einklappbaren Abschnitt lässt sich einzeln einklappen.',
   },
   showTitle: {
     title: 'Titel im Protokolltext',
@@ -1079,10 +1079,6 @@ export const BUG_REPORT_TEXT = {
   openReport: 'Fehler melden',
 } as const
 
-/** Schalter „einklappbar“ in einem einklappbaren Abschnitt (nestedCollapse.ts, Maintainer 2026-12-16). */
-export const NESTED_COLLAPSE_TEXT = {
-  note: (outer: string): string => `Wirkt hier nicht: Der übergeordnete Abschnitt „${outer}“ ist schon einklappbar. Im Einsatz klappt dieser Abschnitt mit ihm zusammen ein.`,
-}
 
 /** Einmalige Erklärung „Blutverdünnung und Diabetes“ vor dem ersten Öffnen eines Medikationsplans mit Zusatz
  *  (Maintainer 2026-12-16, nach Rückmeldung: Apixaban ohne NOAK in der eigenen PZN-Bibliothek). Aufbau wie „Fehler melden“. */

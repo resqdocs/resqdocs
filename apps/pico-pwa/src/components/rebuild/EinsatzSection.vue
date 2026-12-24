@@ -3,8 +3,8 @@
  * Eine Container-Sektion im Einsatz (rekursiv, self-reference ueber den Dateinamen).
  * Regeln (docs/rework/einsatz-display.md):
  *  - Titel IMMER sichtbar (Orientierung) - unabhaengig von showTitle (das wirkt nur im Ausgabetext).
- *  - collapsible -> daisyUI collapse, startet EINGEKLAPPT. Aber NIE collapse-in-collapse (P4):
- *    ist die Sektion bereits in einem Collapse, wird ein klappbares Kind flach (ohne Aufklappen) gezeigt.
+ *  - collapsible -> daisyUI collapse, startet EINGEKLAPPT. Auch in einem einklappbaren Abschnitt (Maintainer
+ *    2026-12-17, hebt P4 „kein Accordion-in-Accordion“ auf): Jeder einklappbare Abschnitt klappt für sich.
  *  - Ebene 1 und 2: Karte mit Kopfband („C überall“, Maintainer 2026-12-08; Band in style.css, .rd-band). Die Karte
  *    gruppiert, deshalb keine zusätzliche Einrückung oder Führungslinie.
  *    Ab Ebene 3 nur das Band (.rd-flach): Zwischenüberschrift über die volle Innenbreite der umgebenden Karte, ohne
@@ -26,7 +26,7 @@ import ContainerFillToggle from './ContainerFillToggle.vue'
 import ClozeFill from '@resqdocs/protocol-core-ui/components/cloze/ClozeFill.vue'
 import { clozeOf, clozeLeftovers } from '@resqdocs/protocol-core/cloze'
 
-const props = defineProps<{ node: Container; depth: number; insideCollapse: boolean }>()
+const props = defineProps<{ node: Container; depth: number }>()
 const caseValues = useCaseValues()
 // Elemente, die eine Abhaengigkeit gerade ausblendet, erscheinen nicht im Formular.
 const dependencyHidden = useDependencyHidden()
@@ -50,8 +50,7 @@ const openRequired = computed(() => countOpenRequired(props.node, caseValues.val
 const open = ref(deviations.value > 0)
 
 const label = (n: Container): string => nodeLabel(n)
-const renderAsCollapse = computed(() => Boolean(props.node.collapsible) && !props.insideCollapse)
-const childInside = computed(() => props.insideCollapse || renderAsCollapse.value)
+const renderAsCollapse = computed(() => Boolean(props.node.collapsible))
 // Heading-RANG folgt der Schachtelungstiefe (a11y: nicht abwaerts ueberspringen). Die
 // Protokoll-Ueberschrift im EinsatzView ist h2 -> Sektionen ab h3; bei h6 deckeln.
 // (docs/rework/einsatz-nesting.md)
@@ -108,7 +107,7 @@ const flach = computed(() => ({ 'rd-ebene2': props.depth === 1, 'rd-flach': prop
       <div class="flex flex-col gap-1.5 pt-1">
         <ClozeFill v-if="cloze" :node="node" />
         <template v-for="child in visibleChildren" :key="child.id">
-          <EinsatzSection v-if="child.type === 'container'" :node="child" :depth="depth + 1" :inside-collapse="childInside" />
+          <EinsatzSection v-if="child.type === 'container'" :node="child" :depth="depth + 1" />
           <MedplanFunction v-else-if="child.type === 'function' && child.functionKind === 'medikamentenplan'" :node="child" />
           <AerzteFunction v-else-if="child.type === 'function' && child.functionKind === 'aerzte'" :node="child" />
           <ScoreFunction v-else-if="child.type === 'function'" :node="child" />
@@ -130,7 +129,7 @@ const flach = computed(() => ({ 'rd-ebene2': props.depth === 1, 'rd-flach': prop
     <ClozeFill v-if="cloze" :node="node" />
     <template v-if="node.children.length">
       <template v-for="child in visibleChildren" :key="child.id">
-        <EinsatzSection v-if="child.type === 'container'" :node="child" :depth="depth + 1" :inside-collapse="childInside" />
+        <EinsatzSection v-if="child.type === 'container'" :node="child" :depth="depth + 1" />
         <MedplanFunction v-else-if="child.type === 'function' && child.functionKind === 'medikamentenplan'" :node="child" />
         <AerzteFunction v-else-if="child.type === 'function' && child.functionKind === 'aerzte'" :node="child" />
         <ScoreFunction v-else-if="child.type === 'function'" :node="child" />
