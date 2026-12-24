@@ -49,8 +49,10 @@ test('der Speicher-Status bleibt auf der Seite der Vorlage sichtbar', () => {
   assert.match(view, /<div v-if="!isLg" class="flex min-h-4 justify-end" data-editor-save-status><SaveStatusBadge \/><\/div>/)
 })
 
-test('Tipp auf den aktiven Tab führt zur Liste zurück', () => {
-  assert.match(app, /if \(pageHeader\.value\) pageHeader\.value\.close\(\)\s*else scrollTabToTop\(tab\)/)
+// Bis 3.0.0 führte schon ein einfacher Tipp zur Liste zurück; seit 2026-12-17 (Maintainer) erst ein bewusster Doppeltipp,
+// weil man die Tab-Leiste auch versehentlich trifft.
+test('Doppeltipp auf den aktiven Tab führt zur Liste zurück, ein einfacher Tipp nicht', () => {
+  assert.match(app, /if \(double\) \{[\s\S]*?closeSubpages\(tab\)[\s\S]*?\} else scrollTabToTop\(tab\)/)
 })
 
 test('alle drei Gruppen mit ⓘ, damit Pfeile und ⓘ bündig untereinander stehen (Maintainer 2026-12-16)', () => {

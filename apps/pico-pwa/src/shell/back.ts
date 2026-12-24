@@ -43,6 +43,19 @@ export function currentPageHeader(): (SubpageHeader & { close: () => void }) | n
   return page?.header ? { ...page.header(), close: page.close } : null
 }
 
+/** Startseite eines Tabs (Doppeltipp auf den aktiven Tab, Maintainer 2026-12-17): alle offenen Unterseiten des Tabs
+ *  von innen nach außen schließen. Bleibt eine offen (sie fragt erst nach, z. B. ungespeicherte Änderung in der
+ *  PZN-Bibliothek), endet es dort: die Nachfrage entscheidet. Gibt zurück, ob danach keine Unterseite mehr offen ist. */
+export function closeSubpages(tab: BackTab): boolean {
+  for (let i = 0; i < 8; i++) {
+    const s = openSubpage(subpages, tab)
+    if (!s) return true
+    s.close()
+    if (s.isOpen()) return false
+  }
+  return !openSubpage(subpages, tab)
+}
+
 /** Ein „Zurück“ ausführen. Gibt zurück, was getan wurde ('system' = an der Wurzel, das System ist dran). */
 export function handleBack(): BackStep {
   const layer = topLayer()

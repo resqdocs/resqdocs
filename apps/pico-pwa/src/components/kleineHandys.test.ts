@@ -30,3 +30,22 @@ test('Sicherung: drei gleich breite Teile; Verbinden-Fenster: Schrittnamen bleib
   assert.match(r('./settings/BackupSection.vue'), /<div class="join mt-2 grid w-full grid-cols-3">/)
   assert.doesNotMatch(r('./BridgeConnectDialog.vue'), /<p class="-mx-2 text-\[13px\]/)
 })
+
+test('Lücken in der Textvorlagen-Zeile: Vorlese-Text bleibt in der gekürzten Zeile (kein seitliches Scrollen)', () => {
+  // sr-only ist absolut positioniert; ohne `relative` an der Lücke entkommt es dem overflow:hidden der Zeile.
+  assert.match(core('snippet/SnippetText.vue'), /<span v-if="p\.gap" class="relative rounded border[^"]*"[^>]*><span class="sr-only">Lücke: <\/span>/)
+})
+
+test('Einklappbarer Abschnitt in einem einklappbaren Abschnitt klappt für sich (Maintainer 2026-12-17)', () => {
+  assert.match(r('./rebuild/EinsatzSection.vue'), /const renderAsCollapse = computed\(\(\) => Boolean\(props\.node\.collapsible\)\)/)
+  const cp = core('ContainerProperties.vue')
+  assert.doesNotMatch(cp, /collapseOuter|data-nested-collapse-note/)
+  assert.match(cp, /<input type="checkbox" class="toggle toggle-sm shrink-0" :checked="node\.collapsible === true" @change=/)
+})
+
+test('Verschachtelte Abschnitte haben Luft zu Feldern davor und danach (Maintainer 2026-12-17)', () => {
+  const css = r('../style.css')
+  assert.match(css, /:not\(\.rd-band, \.rd-ebene2, \.rd-flach\) \+ :is\(\.rd-ebene2, \.rd-flach\),\n:is\(\.rd-ebene2, \.rd-flach\) \+ :not\(\.rd-ebene2, \.rd-flach\) \{\n  margin-top: 1rem;\n\}/)
+  // Zwei Abschnitte hintereinander bleiben eng (6 px, Maintainer 2026-12-17)
+  assert.doesNotMatch(css, /:is\(\.rd-ebene2, \.rd-flach\) \+ :is\(\.rd-ebene2, \.rd-flach\)/)
+})

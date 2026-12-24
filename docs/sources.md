@@ -525,6 +525,9 @@ vergleicht beide.
 - Tipp auf den aktiven Tab zeigt dessen Startseite: „User taps always display the root view of the tab … This is
   true even if the tab was already selected.“ Apple, UITabBarController:
   <https://developer.apple.com/documentation/uikit/uitabbarcontroller>
+  → Bewusst abweichend (Maintainer, 2026-12-17): Ein einfacher Tipp auf den aktiven Tab schiebt nur nach oben, weil
+  man die Tab-Leiste auch versehentlich trifft. Erst ein Doppeltipp schließt alle Unterseiten des Tabs und zeigt die
+  Startseite.
 - Die Stelle bleibt beim Zurückgehen erhalten: Baymard, Return to the same place (Tests von Online-Shops, hier als
   Analogie): <https://baymard.com/blog/return-same-place> → die Liste merkt sich ihre Scroll-Position.
 - Umschalter für eng verwandte Ansichten bleibt: Apple HIG, Segmented controls:
