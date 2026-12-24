@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch, watchEffect, provide } from 'vue'
+import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch, watchEffect, provide } from 'vue'
 import TabIcon from '@resqdocs/protocol-core-ui/components/TabIcon.vue'
 import SettingsTab from '@/components/settings/SettingsTab.vue'
 import BridgeButtonTextDialog from '@/components/BridgeButtonTextDialog.vue'
@@ -38,7 +38,7 @@ import { useLongTextSize } from '@/composables/useLongTextSize'
 import { useBausteine } from '@/composables/useBausteine'
 import { appListCapture } from '@/components/rebuild/listCapture'
 import { scrollTabToTop } from '@/shell/tabScroll'
-import { currentPageHeader } from '@/shell/back'
+import { closeSubpages, currentPageHeader } from '@/shell/back'
 import { keyboardOpen } from '@/shell/keyboard'
 import { syncAppearance, syncSystemBars } from '@/shell/systemBars'
 import { activeTab, type AppTab } from '@/composables/useActiveTab'
@@ -129,16 +129,27 @@ type Tab = AppTab
 
 // Tab-Leiste. Jeder Tab scrollt in seinem eigenen Bereich (App-Hülle, siehe Template) und behält dort seine
 // Position, während er ausgeblendet ist: ein Wechsel zeigt den Tab sofort an seiner alten Stelle, ohne Sprung.
-// Erneutes Tippen auf den BEREITS aktiven Tab führt zu seiner Startseite: Eine Unterseite mit Titelzeile (z. B.
-// eine geöffnete Vorlage) schließt sich, sonst scrollt der Bereich an den Anfang.
+// Erneutes Tippen auf den BEREITS aktiven Tab (Maintainer 2026-12-17): Ein einzelner Tipp schiebt nur den Bereich nach
+// oben und schließt nichts, denn man trifft die Tab-Leiste auch versehentlich. Erst ein bewusster Doppeltipp führt zur
+// Startseite des Tabs: alle Unterseiten zu (z. B. PZN-Bibliothek, geöffnete Vorlage) und ganz nach oben. Apple führt
+// schon beim einfachen Tipp zur Startseite (docs/sources.md); hier bewusst erst beim Doppeltipp.
 // Titelzeile: Meldet die sichtbare Unterseite einen Titel, zeigt die Kopfzeile ‹ und den Titel statt der Marke.
 const pageHeader = computed(() => currentPageHeader())
+const DOUBLE_TAP_MS = 400
+let lastTabTap = { tab: '' as Tab | '', at: 0 }
 function selectTab(tab: Tab): void {
+  const now = Date.now()
   if (activeTab.value === tab) {
-    if (pageHeader.value) pageHeader.value.close()
-    else scrollTabToTop(tab)
+    // Nur Tipps auf den schon aktiven Tab zählen: Der Tipp, der den Tab erst wechselt, ist nie der erste eines Doppeltipps.
+    const double = lastTabTap.tab === tab && now - lastTabTap.at <= DOUBLE_TAP_MS
+    lastTabTap = double ? { tab: '', at: 0 } : { tab, at: now }
+    if (double) {
+      // Nach dem Schließen stellen manche Seiten ihre alte Stelle wieder her (nextTick); danach erst nach oben.
+      if (closeSubpages(tab)) void nextTick(() => requestAnimationFrame(() => scrollTabToTop(tab, false)))
+    } else scrollTabToTop(tab)
     return
   }
+  lastTabTap = { tab: '', at: 0 }
   activeTab.value = tab
 }
 // „Weitere Einstellungen“ im Fenster „Mit ResQDocs-Bridge verbinden“: in die Einstellungen (SettingsTab öffnet

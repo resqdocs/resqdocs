@@ -170,6 +170,15 @@ details[open] > .rd-band {
 :is(.rd-ebene2, .rd-flach) {
   width: auto;
 }
+/* Luft um verschachtelte Abschnitte (Maintainer 2026-12-17: „Freiräume sind für den Nutzer optisch wichtig, dass es
+   nicht gequetscht wirkt“). Zwischen Feldern und zwischen zwei aufeinanderfolgenden Abschnitten bleibt es bei 6 px
+   (gap-1.5, vom Maintainer so gewollt). Feld → Abschnitt und Abschnitt → Feld: 16 px mehr, also 22 px. Direkt unter
+   dem Kopfband und am Rand der Karte nichts extra. Margin statt gap (webkitGap: WebKit rechnet gap beim ersten Layout
+   doppelt). */
+:not(.rd-band, .rd-ebene2, .rd-flach) + :is(.rd-ebene2, .rd-flach),
+:is(.rd-ebene2, .rd-flach) + :not(.rd-ebene2, .rd-flach) {
+  margin-top: 1rem;
+}
 .rd-flach {
   margin-inline: -0.75rem;
   border-inline-width: 0;

@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
+## [3.0.1] - 2026-12-17
+
+### Changed
+
+- Tapping the current tab twice in quick succession returns to its start: open subpages such as the PZN library in the settings or an opened protocol template close, and the tab scrolls to the top. A single tap only scrolls to the top and no longer closes anything, because the tab bar is easy to hit by accident
+- Collapsible sections may contain collapsible sections: in the incident view each one collapses on its own; before, an inner collapsible section was shown flat and only collapsed with the outer one, and its "collapsible" switch was locked
+- Incident view: more space between a field and a following section (and between a section and a following field); consecutive sections stay close together
+
+### Fixed
+
+- Templates tab: with the text templates group expanded, the page could be pushed sideways into empty space; long text templates with gaps caused this, and the list for inserting a text template in the incident view was affected as well
+
 ## [3.0.0] - 2026-12-17
 
 ### Added

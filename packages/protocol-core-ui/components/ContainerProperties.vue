@@ -11,8 +11,6 @@ import { FUNCTION_REGISTRY, FUNCTION_ROW_INLINE_SEPARATOR, LEGACY_ROW_INLINE_SEP
 import { ZUSATZ_LABEL_STANDARD, zusatzEnabled } from '@resqdocs/protocol-core/functions/medZusatz'
 import { removeEmojiFrom } from '../emojiFreeInput.ts'
 import { findNode, findPath, suggestFreeId } from '@resqdocs/protocol-core/creator'
-import { collapsingAncestor } from '../nestedCollapse.ts'
-import { nodeLabel } from '../nodeLabel.ts'
 import { sanitizeId } from '@resqdocs/protocol-core/ids'
 import { applyOptionEdit, planOptionEdit, type OptionDraft } from '@resqdocs/protocol-core/optionDraft'
 import { joinFieldValues, multiSeparatorOf, pinnedOptionsOf } from '@resqdocs/protocol-core/fill'
@@ -21,7 +19,7 @@ import { useTreeEditor } from '../treeEditor.ts'
 import OptionsDialog from './OptionsDialog.vue'
 import InfoTip from './InfoTip.vue'
 import ConditionEditor from './ConditionEditor.vue'
-import { INFO, NESTED_COLLAPSE_TEXT } from '../terms.ts'
+import { INFO } from '../terms.ts'
 import { defaultYields, withDefaultYield } from '../defaultYield.ts'
 import { allowedFunctionKindsKey } from '../injection.ts'
 import { optionsEditRequest } from '../optionsEditRequest.ts'
@@ -35,8 +33,6 @@ const isOnlineEditor = inject(allowedFunctionKindsKey, null) !== null
 const node = computed<Node | null>(() => (tree.selectedId.value ? findNode(props.root, tree.selectedId.value) : null))
 const heading = computed<Heading>(() => ({ ...DEFAULT_HEADING, ...(node.value?.heading ?? {}) }))
 const isRoot = computed(() => !!node.value && node.value.id === props.root.id)
-/** Liegt der Abschnitt in einem einklappbaren Abschnitt, wirkt „einklappbar“ hier nicht (keine Klappbox in einer Klappbox). */
-const collapseOuter = computed(() => (node.value && !isRoot.value ? collapsingAncestor(props.root, node.value.id) : null))
 // Grundvoraussetzung fuer ALLE Titel-Format-Optionen: ein nicht-leerer Titel. Ohne Titel gibt es keine
 // Ueberschrift zu gestalten -> die Optionen werden AUSGEBLENDET (v-if), NICHT geleert. Die gesetzten Werte
 // bleiben im Modell und sind wieder editierbar, sobald ein Titel da ist. Nur-Whitespace zaehlt als leer.
@@ -567,12 +563,11 @@ async function saveAsBaustein(): Promise<void> {
            die Kinder), also greift weder Einklappen (EinsatzSection) noch „nicht erhoben" (Zustand nur pro Sektion
            setzbar) — beide waeren an der ersten Ebene wirkungslos. -->
       <label v-if="node.type === 'container' && !isRoot" class="flex w-full cursor-pointer items-center gap-2 py-0">
-        <!-- In einem einklappbaren Abschnitt wirkungslos: aus, solange nicht gesetzt; ist er gesetzt, bleibt er abschaltbar. -->
-        <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="node.collapsible === true" :disabled="!!collapseOuter && node.collapsible !== true" @change="set({ collapsible: ($event.target as HTMLInputElement).checked })" />
-        <span class="text-sm" :class="{ 'text-base-content/75': collapseOuter }">einklappbar</span>
+        <!-- Auch in einem einklappbaren Abschnitt (Maintainer 2026-12-17): Einklappbare Abschnitte dürfen einklappbare enthalten. -->
+        <input type="checkbox" class="toggle toggle-sm shrink-0" :checked="node.collapsible === true" @change="set({ collapsible: ($event.target as HTMLInputElement).checked })" />
+        <span class="text-sm">einklappbar</span>
         <InfoTip :info="INFO.collapsible" class="ml-auto" />
       </label>
-      <p v-if="node.type === 'container' && !isRoot && collapseOuter" class="text-xs text-base-content/75" data-nested-collapse-note>{{ NESTED_COLLAPSE_TEXT.note(nodeLabel(collapseOuter)) }}</p>
       <label
         v-if="node.type === 'container' && !isRoot"
         class="flex w-full items-center gap-2 py-0"

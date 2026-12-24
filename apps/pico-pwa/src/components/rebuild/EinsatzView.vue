@@ -617,7 +617,7 @@ onUnmounted(() => {
           </button>
           <div v-if="root.children.length" class="flex flex-col gap-6">
             <template v-for="child in visibleChildren" :key="resetKey + '-' + child.id">
-              <EinsatzSection v-if="child.type === 'container'" :node="child" :depth="0" :inside-collapse="false" />
+              <EinsatzSection v-if="child.type === 'container'" :node="child" :depth="0" />
               <MedplanFunction v-else-if="child.type === 'function' && child.functionKind === 'medikamentenplan'" :node="child" />
               <AerzteFunction v-else-if="child.type === 'function' && child.functionKind === 'aerzte'" :node="child" />
               <ScoreFunction v-else-if="child.type === 'function'" :node="child" />
