@@ -16,7 +16,7 @@ import { prune, sanitizeCrashText, sanitizeErrorText, sanitizeTrace, tailText, t
 import type { NativeCollectResult } from './nativeDiagnostics.ts'
 
 /** Öffentlicher Schlüssel des Empfängers (P-256, roh, base64). Den privaten hat nur der Maintainer. */
-export const REPORT_PUBLIC_KEY = 'BG2fzC7mozbhTJ3Umc7SPZUJd1Z1E+jENhEi+yS02e9dF/1uBLOT8Nm1HSZmbVpjWTFaELu0s7pHyZsJgmBbvAQ='
+export const REPORT_PUBLIC_KEY = 'BA3Hl/gCZ17xGW58hrWmgs2lYc8n3MFp9yZCvgmiZdo0OdduGLSCtmuGoBiGw1kXj84d+y7cH7oAJ9xFCqR+/VM='
 
 /** Was ist passiert? (Auswahl im Blatt, optional) */
 export type ReportKind = 'closed' | 'broken' | 'other'
